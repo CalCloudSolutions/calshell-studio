@@ -1,0 +1,44 @@
+# Feature status
+
+Snapshot: 2026-12-03, version 0.1.0-alpha.1.
+
+**Source implementation is not runtime validation.** The initial authoring environment has no .NET SDK or PowerShell runtime. The source has been statically reviewed, but compilation, Windows engine checks and manual UI checks must pass before this alpha is treated as usable. Consult the actual commit's [Windows Actions run](https://github.com/CalCloudSolutions/calshell-studio/actions), not this document, for CI results.
+
+## Implemented in the source
+
+| Area | Included | Current limits |
+| --- | --- | --- |
+| Native application | .NET 10 WPF, AvalonEdit, CalShell identity | Windows x64 is the initial target; performance is not yet measured |
+| Editor | Multiple tabs, open/save/save-as, dirty-state prompts, syntax highlighting, line numbers, search, zoom | No PSES IntelliSense, diagnostics or debugger yet |
+| File integrity | Encoding preservation, new UTF-8 BOM scripts, file-change detection, atomic replacement of existing files | Manual Windows validation of metadata and unusual encodings remains required |
+| Recovery | User-scoped Windows-encrypted dirty-document recovery | Does not restore live sessions, authenticated connections or console history |
+| Appearance | Light, dark and system themes | Manual contrast, high-contrast and screen-reader audit remains required |
+| Explorer | Local folders and cloned repositories, lazy directory expansion | Bounded listings; reparse-point directories are skipped |
+| Engines | Discovery of installed PS7 and OS-provided Windows PowerShell 5.1 | Known installation paths only; no bundled runtime or automatic installer |
+| Sessions | Separate persistent engine processes, output streams, Read-Host and credential/choice prompts | No full-screen/native-terminal emulation or remote-session UI |
+| Run controls | F5 saved-file execution; F8 selection/current line; console commands; stop/restart | Saved files are dot sourced; Stop cannot undo completed operations |
+| Workspace trust | New workspaces begin untrusted; explicit execution/integration actions | Trust and separate processes are not security sandboxes |
+| Git | Status, staged/unstaged diff, selected-file stage, commit, fetch, fast-forward-only pull, push, clone | One HTTPS github.com origin; Git for Windows and GCM required; no SSH/custom hosts |
+| Git boundaries | Hooks, external diff, textconv and content filters disabled; signed-commit requirements respected by declining unsupported commits | Filter/LFS workspaces and required signing need an existing Git client; clone/pull warnings explain this |
+| Script Assist | Optional OpenAI Responses API, explicit model and selected-context preview, explain/review/proposed replacement | API access and billing required; no other provider adapter yet |
+| AI edits | Review proposal, explicit Apply, stale-document and engine checks | AI cannot execute code or prove safety/correctness |
+| Secret storage | DPAPI current-user storage outside script directories | Does not protect against malicious code already running as the same Windows user |
+| Build pipeline | Windows restore/build, offline checks, real PS7 and 5.1 smoke checks, portable ZIP and SHA-256 | Pending the first actual CI run; artifacts are unsigned development builds |
+
+## Automated coverage prepared
+
+The smoke harness runs synthetic fixtures. It checks engine identity, session persistence and isolation, output streams, streamed volume, saved-file path semantics, plain/secure/cancelled prompts, overlapping execution rejection, stopping and error recovery. Offline checks cover Git output parsing, clone URL restrictions, credential redaction and AI replacement parsing.
+
+These checks do not substitute for UI acceptance testing, live Git Credential Manager authentication, actual GitHub push/pull, a live billed AI request, enterprise application-control validation or realistic performance measurements. No production credentials or client scripts belong in CI.
+
+## Planned, not implemented
+
+- PowerShell Editor Services completion, hover, navigation, diagnostics and formatting.
+- Debug adapter, breakpoints, watches, stepping and call stack.
+- Command explorer, parameter forms, richer snippets and Pester UI.
+- Remote SSH/WSMan sessions, full terminal/ConPTY support and structured object views.
+- GitHub repository picker, pull-request integration and broader Git transports.
+- Azure, Copilot SDK and verified local-model adapters.
+- Signed distribution, verified application updates, runtime management and measured performance targets.
+
+See [roadmap](roadmap.md) for the release gates. There is no claim of complete ISE or Iseberg feature parity.

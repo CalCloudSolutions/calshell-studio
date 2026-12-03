@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CalShell.Core/CalShell.Core.csproj" />
+    <Project Path="src/CalShell.App/CalShell.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CalShell.SmokeTests/CalShell.SmokeTests.csproj" />
+  </Folder>
+</Solution>

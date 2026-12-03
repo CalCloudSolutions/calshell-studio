@@ -1,0 +1,29 @@
+# Build outputs
+**/bin/
+**/obj/
+artifacts/
+TestResults/
+.vs/
+*.user
+*.suo
+*.log
+
+# Local credentials, configuration and exports
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.pem
+*.key
+secrets.json
+appsettings.Local.json
+*.credential
+*.clixml
+recovery/
+.calshell-local/
+
+# Operating-system files
+.DS_Store
+Thumbs.db
+desktop.ini

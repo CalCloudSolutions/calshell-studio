@@ -1,0 +1,204 @@
+using System.Collections.Concurrent;
+using System.Text;
+using CalShell.Core.AI;
+using CalShell.Core.Git;
+using CalShell.Core.PowerShell;
+
+try
+{
+    OfflineChecks();
+    if (args.SequenceEqual(new[] { "--offline" }))
+    {
+        Console.WriteLine("PASS: Offline Git and AI boundary checks.");
+        return 0;
+    }
+    if (args.Length != 2 || args[0] != "--engine" || !Path.IsPathFullyQualified(args[1]) || !File.Exists(args[1]))
+    {
+        Console.Error.WriteLine("Usage: CalShell.SmokeTests --engine <absolute PowerShell executable path> | --offline");
+        return 2;
+    }
+    await EngineChecksAsync(args[1]);
+    Console.WriteLine("PASS: Engine persistence, isolation, streams, file semantics, prompts, and stop checks.");
+    return 0;
+}
+catch (Exception error)
+{
+    Console.Error.WriteLine("FAIL: " + error);
+    return 1;
+}
+
+static void OfflineChecks()
+{
+    var status = GitService.ParsePorcelain("## main...origin/main\0R  new name.ps1\0old name.ps1\0?? line\nbreak.ps1\0 M unchanged name.ps1\0");
+    Assert(status.Branch == "main", "Git branch parsing");
+    Assert(status.Entries.Count == 3, "Git NUL record parsing");
+    Assert(status.Entries[0].Path == "new name.ps1" && status.Entries[0].OriginalPath == "old name.ps1", "Git rename destination order");
+    Assert(status.Entries[1].Path == "line\nbreak.ps1", "Git filenames preserve newlines");
+    Assert(status.Entries[2].Path == "unchanged name.ps1", "Git filenames preserve spaces");
+    Assert(GitService.TryValidateGitHubUrl("https://github.com/CalCloudSolutions/calshell-studio", out var normalized, out _)
+        && normalized == "https://github.com/CalCloudSolutions/calshell-studio.git", "GitHub URL normalization");
+    foreach (var invalid in new[]
+    {
+        "https://user:synthetic-password@github.com/example/repo.git",
+        "https://github.com.attacker.example/example/repo.git",
+        "https://example.com/example/repo.git",
+        "http://github.com/example/repo.git",
+        "https://github.com/example/repo.git?token=synthetic",
+        "https://github.com/example/repo.git#fragment",
+        "https://github.com:444/example/repo.git",
+        "--upload-pack=malicious",
+        "https://github.com/example/repo.git\n"
+    }) Assert(!GitService.TryValidateGitHubUrl(invalid, out _, out _), "Reject unsafe Git clone URL");
+
+    var redacted = GitService.SanitizeText("https://user:synthetic-password@github.com/x/y ghp_abcdefghijklmnop sk-abcdefghijklmnop ?token=synthetic-value");
+    Assert(!redacted.Contains("synthetic-password") && !redacted.Contains("ghp_") && !redacted.Contains("sk-")
+        && !redacted.Contains("synthetic-value"), "Sensitive Git diagnostics redaction");
+    Assert(OpenAiAssistant.ExtractSingleReplacement("Explanation.\n```powershell\nGet-Date\n```\n")?.Trim() == "Get-Date", "Single AI replacement block");
+    Assert(OpenAiAssistant.ExtractSingleReplacement("```powershell\nGet-Date\n```\n```powershell\nGet-Item .\n```") is null,
+        "Multiple AI blocks cannot be silently applied");
+    Assert(OpenAiAssistant.ExtractSingleReplacement("```bash\nls\n```") is null, "Non-PowerShell blocks cannot be silently applied");
+    Assert(OpenAiAssistant.ExtractSingleReplacement("Get-Date") is null, "Unstructured AI prose cannot become a replacement");
+}
+
+static async Task EngineChecksAsync(string executable)
+{
+    var legacy = Path.GetFileName(executable).Equals("powershell.exe", StringComparison.OrdinalIgnoreCase);
+    var engine = new PowerShellEngine("smoke", legacy ? "Windows PowerShell 5.1" : "PowerShell 7", executable, "test", legacy);
+    var folder = Path.Combine(Path.GetTempPath(), "CalShell smoke '$()[ ] Ω " + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(folder);
+    try
+    {
+        await using var session = new PowerShellSession(engine);
+        var output = new ConcurrentQueue<SessionOutput>();
+        var prompts = new ConcurrentQueue<PromptRequest>();
+        var promptErrors = new ConcurrentQueue<Exception>();
+        session.OutputReceived += output.Enqueue;
+        session.PromptRequested += prompt =>
+        {
+            prompts.Enqueue(prompt);
+            _ = ReplyAsync(prompt);
+        };
+        async Task ReplyAsync(PromptRequest prompt)
+        {
+            try
+            {
+                await session.SendInputAsync(prompt.Id,
+                    prompt.IsSecret ? "synthetic-secret" : "synthetic-answer-λ",
+                    prompt.Message.Contains("Cancel smoke", StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception error) { promptErrors.Enqueue(error); }
+        }
+
+        await session.StartAsync(folder).WaitAsync(TimeSpan.FromSeconds(60));
+        var version = await RunAsync(session, output, "'ENGINE:' + $PSVersionTable.PSVersion.Major");
+        Assert(version.Result.Success && version.Text.Contains(legacy ? "ENGINE:5" : "ENGINE:7"), "Requested engine actually executes");
+        var location = await RunAsync(session, output, "'CWD:' + (Get-Location).Path");
+        Assert(location.Result.Success && location.Text.Contains("CWD:" + folder), "Startup directory is literal and persists");
+
+        Assert((await RunAsync(session, output, "$global:calShellSmokeState = 'persistent-λ'; 'STATE-SET'")).Result.Success, "Set persistent state");
+        var persisted = await RunAsync(session, output, "'STATE:' + $global:calShellSmokeState");
+        Assert(persisted.Text.Contains("STATE:persistent-λ"), "Selection state and Unicode persist");
+
+        await using (var other = new PowerShellSession(engine))
+        {
+            var otherOutput = new ConcurrentQueue<SessionOutput>();
+            other.OutputReceived += otherOutput.Enqueue;
+            await other.StartAsync(folder).WaitAsync(TimeSpan.FromSeconds(60));
+            var isolated = await RunAsync(other, otherOutput,
+                "if (Get-Variable -Name calShellSmokeState -Scope Global -ErrorAction SilentlyContinue) { 'STATE-LEAKED' } else { 'ISOLATED' }");
+            Assert(isolated.Text.Contains("ISOLATED") && !isolated.Text.Contains("STATE-LEAKED"), "Independent session state");
+        }
+
+        var streams = await RunAsync(session, output,
+            "Write-Output 'OUTPUT-MARK'; Write-Host 'HOST-MARK'; Write-Warning 'WARNING-MARK'; Write-Information 'INFO-MARK' -InformationAction Continue; Write-Error 'ERROR-MARK'; 'AFTER-ERROR'");
+        Assert(!streams.Result.Success && !streams.Result.WasStopped, "Nonterminating errors are reported as errors");
+        Assert(streams.Entries.Any(x => x.Stream == "Output" && x.Text.Contains("OUTPUT-MARK")), "Output stream");
+        Assert(streams.Text.Contains("HOST-MARK"), "Write-Host output is visible");
+        Assert(streams.Entries.Any(x => x.Stream == "Warning" && x.Text.Contains("WARNING-MARK")), "Warning stream");
+        Assert(streams.Entries.Any(x => x.Stream == "Information" && x.Text.Contains("INFO-MARK")), "Information stream");
+        Assert(streams.Entries.Any(x => x.Stream == "Error" && x.Text.Contains("ERROR-MARK")), "Error stream");
+        Assert(streams.Text.Contains("AFTER-ERROR"), "Nonterminating errors do not abort later statements");
+
+        var bulk = await RunAsync(session, output, "1..2000 | ForEach-Object { 'BULK-' + $_ }");
+        Assert(bulk.Result.Success && bulk.Entries.Count(x => x.Stream == "Output" && x.Text.StartsWith("BULK-", StringComparison.Ordinal)) == 2000,
+            "Drained output collections retain every streamed line");
+
+        var scriptFile = Path.Combine(folder, "quoted ' script Ω.ps1");
+        await File.WriteAllTextAsync(scriptFile,
+            "$global:calShellSavedState = 'file-state'; 'ROOT:' + $PSScriptRoot; 'PATH:' + $PSCommandPath; 'FILE-λ'",
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        while (output.TryDequeue(out _)) { }
+        var savedResult = await session.ExecuteAsync("throw 'unsaved text must not run in file mode'", scriptFile).WaitAsync(TimeSpan.FromSeconds(20));
+        var savedText = string.Concat(output.Select(x => x.Text));
+        Assert(savedResult.Success && savedText.Contains("ROOT:" + folder) && savedText.Contains("PATH:" + scriptFile)
+            && savedText.Contains("FILE-λ"), "Saved script path, apostrophes, Unicode, and PSScriptRoot");
+        Assert((await RunAsync(session, output, "'SAVED:' + $global:calShellSavedState")).Text.Contains("SAVED:file-state"), "Saved file retains ISE-style state");
+
+        var plain = await RunAsync(session, output, "$reply = Read-Host 'Plain smoke prompt'; 'ANSWER:' + $reply");
+        Assert(plain.Result.Success && plain.Text.Contains("ANSWER:synthetic-answer-λ"), "Read-Host prompt response");
+        Assert(prompts.Any(x => !x.IsSecret), "Plain input is labeled nonsecret");
+        var secure = await RunAsync(session, output, "$secret = Read-Host 'Secure smoke prompt' -AsSecureString; 'SECRET-LENGTH:' + $secret.Length");
+        Assert(secure.Result.Success && secure.Text.Contains("SECRET-LENGTH:16"), "Secure input becomes SecureString");
+        Assert(prompts.Any(x => x.IsSecret) && !secure.Text.Contains("synthetic-secret"), "Secure input is labeled and never echoed");
+        var cancelledPrompt = await RunAsync(session, output, "Read-Host 'Cancel smoke prompt'");
+        Assert(cancelledPrompt.Result.WasStopped || !cancelledPrompt.Result.Success, "Cancelled prompt ends execution");
+        Assert(promptErrors.IsEmpty, "Prompt bridge responses complete successfully");
+
+        while (output.TryDequeue(out _)) { }
+        var running = session.ExecuteAsync("'STARTED-LONG-COMMAND'; Start-Sleep -Seconds 30; 'MUST-NOT-APPEAR'");
+        await WaitUntilAsync(() => output.Any(x => x.Text.Contains("STARTED-LONG-COMMAND")), TimeSpan.FromSeconds(10));
+        Assert(session.IsBusy, "Busy state is visible");
+        var blockedSecondRun = false;
+        try { await session.ExecuteAsync("'OVERLAP'"); }
+        catch (InvalidOperationException) { blockedSecondRun = true; }
+        Assert(blockedSecondRun, "Overlapping execution is rejected");
+        await session.StopAsync();
+        var stopped = await running.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert(stopped.WasStopped && !output.Any(x => x.Text.Contains("MUST-NOT-APPEAR")), "Cooperative command stop");
+        Assert((await RunAsync(session, output, "'AFTER-STOP:' + $global:calShellSmokeState")).Text.Contains("AFTER-STOP:persistent-λ"),
+            "Cooperative stop keeps the session usable");
+
+        using (var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(600)))
+        {
+            var cancelled = await session.ExecuteAsync("Start-Sleep -Seconds 30", cancellationToken: cancellation.Token)
+                .WaitAsync(TimeSpan.FromSeconds(10));
+            Assert(cancelled.WasStopped, "CancellationToken stops execution");
+        }
+
+        var rawConsole = await RunAsync(session, output, "$Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown')");
+        Assert(!rawConsole.Result.Success && rawConsole.Text.Contains("external PowerShell terminal"), "Unsupported raw terminal input fails clearly");
+        Assert((await RunAsync(session, output, "'RECOVERED'")).Text.Contains("RECOVERED"), "Session remains usable after a failed command");
+    }
+    finally
+    {
+        // Only this harness's newly created synthetic fixture directory is removed.
+        try { Directory.Delete(folder, recursive: true); }
+        catch (IOException) { Console.Error.WriteLine("Could not remove synthetic smoke fixture: " + folder); }
+        catch (UnauthorizedAccessException) { Console.Error.WriteLine("Could not remove synthetic smoke fixture: " + folder); }
+    }
+}
+
+static async Task<(ExecutionResult Result, string Text, SessionOutput[] Entries)> RunAsync(
+    PowerShellSession session, ConcurrentQueue<SessionOutput> output, string script)
+{
+    while (output.TryDequeue(out _)) { }
+    var result = await session.ExecuteAsync(script).WaitAsync(TimeSpan.FromSeconds(20));
+    var entries = output.ToArray();
+    return (result, string.Concat(entries.Select(x => x.Text)), entries);
+}
+
+static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
+{
+    var deadline = DateTime.UtcNow + timeout;
+    while (!predicate())
+    {
+        if (DateTime.UtcNow >= deadline) throw new TimeoutException("The engine did not stream the start marker in time.");
+        await Task.Delay(50);
+    }
+}
+
+static void Assert(bool condition, string name)
+{
+    if (!condition) throw new InvalidOperationException("Assertion failed: " + name);
+    Console.WriteLine("PASS: " + name);
+}

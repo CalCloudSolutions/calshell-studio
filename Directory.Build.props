@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Deterministic>true</Deterministic>
+    <Version>0.1.0-alpha.1</Version>
+    <Authors>CalCloud Solutions</Authors>
+    <Product>CalShell Studio</Product>
+    <RepositoryUrl>https://github.com/CalCloudSolutions/calshell-studio</RepositoryUrl>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,484 @@
+// Compiled by the selected PowerShell engine, not by the desktop application.
+// Keep this source compatible with Windows PowerShell 5.1's C# compiler.
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.IO;
+using System.Management.Automation;
+using System.Management.Automation.Host;
+using System.Management.Automation.Runspaces;
+using System.Security;
+using System.Text;
+using System.Threading;
+
+namespace CalShell.Bridge
+{
+    public static class Server
+    {
+        private static readonly object WriteLock = new object();
+        private static readonly object StateLock = new object();
+        private static readonly object PromptLock = new object();
+        private static readonly Dictionary<string, InputReply> Replies = new Dictionary<string, InputReply>();
+        private static Runspace Session;
+        private static PowerShell Active;
+        private static volatile bool StopRequested;
+        private static volatile bool Busy;
+        private static volatile bool ExitRequested;
+        private static int ExitCode;
+        private static string Protocol;
+
+        public static void Run(string workingDirectory, PSLanguageMode languageMode, string protocol)
+        {
+            Protocol = protocol;
+            Console.InputEncoding = new UTF8Encoding(false);
+            Console.OutputEncoding = new UTF8Encoding(false);
+            var host = new CalShellHost();
+            var initialState = InitialSessionState.CreateDefault2();
+            initialState.LanguageMode = languageMode;
+            Session = RunspaceFactory.CreateRunspace(host, initialState);
+            Session.ThreadOptions = PSThreadOptions.ReuseThread;
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+                Session.ApartmentState = ApartmentState.STA;
+            Session.Open();
+            // PathIntrinsics.SetLocation accepts wildcard syntax. Escape the absolute
+            // filesystem path so brackets, question marks, and backticks remain literal.
+            Session.SessionStateProxy.Path.SetLocation(WildcardPattern.Escape(Path.GetFullPath(workingDirectory)));
+            Send("ready", Encode(Session.Version.ToString()));
+
+            try
+            {
+                string line;
+                while ((line = Console.In.ReadLine()) != null)
+                {
+                    var parts = line.Split('\t');
+                    if (parts.Length < 2 || parts[0] != Protocol) continue;
+                    try
+                    {
+                        switch (parts[1])
+                        {
+                            case "exec":
+                                if (parts.Length != 5) throw new InvalidDataException("Invalid execution message.");
+                                StartExecution(parts[2], parts[3], Decode(parts[4]));
+                                break;
+                            case "input":
+                                if (parts.Length != 5) throw new InvalidDataException("Invalid input message.");
+                                CompleteInput(parts[2], Decode(parts[4]), parts[3] == "1");
+                                break;
+                            case "stop":
+                                RequestStop();
+                                break;
+                            case "exit":
+                                RequestStop();
+                                return;
+                            default:
+                                throw new InvalidDataException("Unknown bridge command.");
+                        }
+                    }
+                    catch (Exception error)
+                    {
+                        Output("Error", "CalShell host: " + error.Message + Environment.NewLine);
+                    }
+                }
+            }
+            finally
+            {
+                RequestStop();
+                // The parent owns hard termination if an engine refuses cooperative stop.
+                if (!Busy) Session.Dispose();
+            }
+        }
+
+        private static void StartExecution(string id, string kind, string payload)
+        {
+            lock (StateLock)
+            {
+                if (Busy)
+                {
+                    Send("complete", id, "0", "0", Encode("A command is already running in this session."));
+                    return;
+                }
+                if (kind != "script" && kind != "file") throw new InvalidDataException("Invalid execution type.");
+                Busy = true;
+                StopRequested = false;
+            }
+
+            var thread = new Thread(delegate() { Execute(id, kind, payload); });
+            thread.IsBackground = true;
+            thread.Name = "CalShell execution";
+            thread.Start();
+        }
+
+        private static void Execute(string id, string kind, string payload)
+        {
+            bool success = false;
+            bool stopped = false;
+            string failure = null;
+            int streamErrors = 0;
+            try
+            {
+                using (var pipeline = PowerShell.Create())
+                using (var input = new PSDataCollection<PSObject>())
+                using (var output = new PSDataCollection<PSObject>())
+                {
+                    pipeline.Runspace = Session;
+                    if (kind == "file")
+                    {
+                        var path = Path.GetFullPath(payload);
+                        if (!File.Exists(path)) throw new FileNotFoundException("The saved script no longer exists.", path);
+                        // Dot sourcing preserves ISE-style state and the real file's PSScriptRoot/PSCommandPath.
+                        // Quoting a literal path by doubling apostrophes prevents code interpolation.
+                        pipeline.AddScript(". '" + path.Replace("'", "''") + "'", false);
+                    }
+                    else pipeline.AddScript(payload, false);
+
+                    // Keep PowerShell's formatting system while retaining each non-output stream.
+                    pipeline.AddCommand("Out-String").AddParameter("Stream").AddParameter("Width", 160);
+                    output.DataAdded += delegate(object sender, DataAddedEventArgs args)
+                    {
+                        foreach (var value in ((PSDataCollection<PSObject>)sender).ReadAll())
+                            Output("Output", (value == null ? String.Empty : value.ToString()) + Environment.NewLine);
+                    };
+                    pipeline.Streams.Error.DataAdded += delegate(object sender, DataAddedEventArgs args)
+                    {
+                        foreach (var error in ((PSDataCollection<ErrorRecord>)sender).ReadAll())
+                        {
+                            Interlocked.Exchange(ref streamErrors, 1);
+                            var position = error.InvocationInfo == null ? null : error.InvocationInfo.PositionMessage;
+                            Output("Error", error.ToString() + (String.IsNullOrEmpty(position) ? "" : Environment.NewLine + position) + Environment.NewLine);
+                        }
+                    };
+                    pipeline.Streams.Warning.DataAdded += delegate(object sender, DataAddedEventArgs args)
+                    {
+                        foreach (var record in ((PSDataCollection<WarningRecord>)sender).ReadAll())
+                            Output("Warning", record.Message + Environment.NewLine);
+                    };
+                    pipeline.Streams.Verbose.DataAdded += delegate(object sender, DataAddedEventArgs args)
+                    {
+                        foreach (var record in ((PSDataCollection<VerboseRecord>)sender).ReadAll())
+                            Output("Verbose", record.Message + Environment.NewLine);
+                    };
+                    pipeline.Streams.Debug.DataAdded += delegate(object sender, DataAddedEventArgs args)
+                    {
+                        foreach (var record in ((PSDataCollection<DebugRecord>)sender).ReadAll())
+                            Output("Debug", record.Message + Environment.NewLine);
+                    };
+                    pipeline.Streams.Information.DataAdded += delegate(object sender, DataAddedEventArgs args)
+                    {
+                        foreach (var record in ((PSDataCollection<InformationRecord>)sender).ReadAll())
+                        {
+                            // Write-Host is delivered through the host UI; avoid displaying it twice.
+                            if (!record.Tags.Contains("PSHOST")) Output("Information", record.ToString() + Environment.NewLine);
+                        }
+                    };
+                    pipeline.Streams.Progress.DataAdded += delegate(object sender, DataAddedEventArgs args)
+                    {
+                        foreach (var record in ((PSDataCollection<ProgressRecord>)sender).ReadAll())
+                            if (record.RecordType != ProgressRecordType.Completed)
+                                Output("Progress", record.Activity + ": " + record.StatusDescription + Environment.NewLine);
+                    };
+
+                    input.Complete();
+                    IAsyncResult invocation;
+                    lock (StateLock)
+                    {
+                        Active = pipeline;
+                        if (StopRequested) throw new PipelineStoppedException();
+                        invocation = pipeline.BeginInvoke<PSObject, PSObject>(input, output);
+                    }
+                    pipeline.EndInvoke(invocation);
+                    var hadErrors = pipeline.HadErrors || streamErrors != 0;
+                    success = !hadErrors && !StopRequested;
+                    if (hadErrors) failure = "PowerShell reported one or more errors. See the error stream.";
+                }
+            }
+            catch (PipelineStoppedException) { stopped = true; }
+            catch (Exception error)
+            {
+                stopped = StopRequested || error is PipelineStoppedException;
+                if (!stopped)
+                {
+                    failure = error.Message;
+                    Output("Error", error.Message + Environment.NewLine);
+                }
+            }
+            finally
+            {
+                lock (StateLock)
+                {
+                    Active = null;
+                    stopped = stopped || StopRequested;
+                    Busy = false;
+                }
+                CancelInputs();
+                Send("complete", id, success && !stopped ? "1" : "0", stopped ? "1" : "0", Encode(failure));
+                if (ExitRequested) Environment.Exit(ExitCode);
+            }
+        }
+
+        private static void RequestStop()
+        {
+            PowerShell running;
+            lock (StateLock)
+            {
+                if (!Busy) return;
+                StopRequested = true;
+                running = Active;
+            }
+            CancelInputs();
+            if (running != null)
+                ThreadPool.QueueUserWorkItem(delegate(object state)
+                {
+                    try { running.Stop(); }
+                    catch (ObjectDisposedException) { }
+                    catch (InvalidOperationException) { }
+                    catch (RuntimeException) { }
+                });
+        }
+
+        internal static void RequestExit(int exitCode)
+        {
+            ExitCode = exitCode;
+            ExitRequested = true;
+        }
+
+        internal static string ReadInput(string message, bool secret)
+        {
+            if (StopRequested) throw new PipelineStoppedException();
+            var id = Guid.NewGuid().ToString("N");
+            var reply = new InputReply();
+            lock (PromptLock) Replies.Add(id, reply);
+            try
+            {
+                Send("prompt", id, secret ? "1" : "0", Encode(message));
+                reply.Signal.Wait();
+                if (reply.Cancelled || StopRequested) throw new PipelineStoppedException();
+                return reply.Text ?? String.Empty;
+            }
+            finally
+            {
+                lock (PromptLock) Replies.Remove(id);
+                reply.Signal.Dispose();
+            }
+        }
+
+        private static void CompleteInput(string id, string text, bool cancelled)
+        {
+            lock (PromptLock)
+            {
+                InputReply reply;
+                if (!Replies.TryGetValue(id, out reply)) return;
+                reply.Text = text;
+                reply.Cancelled = cancelled;
+                if (cancelled) StopRequested = true;
+                reply.Signal.Set();
+            }
+        }
+
+        private static void CancelInputs()
+        {
+            lock (PromptLock)
+                foreach (var reply in Replies.Values)
+                {
+                    reply.Cancelled = true;
+                    reply.Signal.Set();
+                }
+        }
+
+        internal static void Output(string stream, string text)
+        {
+            if (String.IsNullOrEmpty(text)) return;
+            const int chunk = 16384;
+            int offset = 0;
+            while (offset < text.Length)
+            {
+                int length = Math.Min(chunk, text.Length - offset);
+                if (offset + length < text.Length && Char.IsHighSurrogate(text[offset + length - 1])) length--;
+                Send("output", stream, Encode(text.Substring(offset, length)));
+                offset += length;
+            }
+        }
+
+        private static void Send(params string[] parts)
+        {
+            lock (WriteLock)
+            {
+                Console.Out.WriteLine(Protocol + "\t" + String.Join("\t", parts));
+                Console.Out.Flush();
+            }
+        }
+
+        private static string Encode(string value) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(value ?? String.Empty)); }
+        private static string Decode(string value) { return Encoding.UTF8.GetString(Convert.FromBase64String(value)); }
+
+        private sealed class InputReply
+        {
+            internal readonly ManualResetEventSlim Signal = new ManualResetEventSlim(false);
+            internal string Text;
+            internal bool Cancelled;
+        }
+    }
+
+    internal sealed class CalShellHost : PSHost
+    {
+        private readonly Guid id = Guid.NewGuid();
+        private readonly CalShellUserInterface ui = new CalShellUserInterface();
+        public override Guid InstanceId { get { return id; } }
+        public override string Name { get { return "CalShell Studio"; } }
+        public override Version Version { get { return new Version(0, 1, 0); } }
+        public override PSHostUserInterface UI { get { return ui; } }
+        public override CultureInfo CurrentCulture { get { return CultureInfo.CurrentCulture; } }
+        public override CultureInfo CurrentUICulture { get { return CultureInfo.CurrentUICulture; } }
+        public override void SetShouldExit(int exitCode) { Server.RequestExit(exitCode); }
+        public override void EnterNestedPrompt() { throw new PSNotSupportedException("Nested prompts are not supported in this preview. Use an external PowerShell terminal."); }
+        public override void ExitNestedPrompt() { throw new PSNotSupportedException("No nested prompt is active."); }
+        public override void NotifyBeginApplication() { }
+        public override void NotifyEndApplication() { }
+    }
+
+    internal sealed class CalShellUserInterface : PSHostUserInterface
+    {
+        private readonly CalShellRawUserInterface raw = new CalShellRawUserInterface();
+        private string promptText = String.Empty;
+        public override PSHostRawUserInterface RawUI { get { return raw; } }
+
+        public override string ReadLine()
+        {
+            var message = String.IsNullOrWhiteSpace(promptText) ? "PowerShell input" : promptText;
+            promptText = String.Empty;
+            return Server.ReadInput(message, false);
+        }
+
+        public override SecureString ReadLineAsSecureString()
+        {
+            var message = String.IsNullOrWhiteSpace(promptText) ? "PowerShell secure input" : promptText;
+            promptText = String.Empty;
+            return ToSecureString(Server.ReadInput(message, true));
+        }
+
+        public override void Write(string value)
+        {
+            promptText = (promptText + value);
+            if (promptText.Length > 2048) promptText = promptText.Substring(promptText.Length - 2048);
+            Server.Output("Host", value);
+        }
+
+        public override void Write(ConsoleColor foregroundColor, ConsoleColor backgroundColor, string value) { Write(value); }
+        public override void WriteLine(string value) { promptText = String.Empty; Server.Output("Host", value + Environment.NewLine); }
+        public override void WriteErrorLine(string value) { Server.Output("Error", value + Environment.NewLine); }
+        public override void WriteDebugLine(string message) { Server.Output("Debug", message + Environment.NewLine); }
+        public override void WriteVerboseLine(string message) { Server.Output("Verbose", message + Environment.NewLine); }
+        public override void WriteWarningLine(string message) { Server.Output("Warning", message + Environment.NewLine); }
+        public override void WriteProgress(long sourceId, ProgressRecord record) { }
+
+        public override Dictionary<string, PSObject> Prompt(string caption, string message, Collection<FieldDescription> descriptions)
+        {
+            var result = new Dictionary<string, PSObject>();
+            foreach (var field in descriptions)
+            {
+                var label = String.IsNullOrWhiteSpace(field.Label) ? field.Name : field.Label;
+                var fullMessage = JoinMessage(caption, message, label);
+                if (field.ParameterTypeFullName == typeof(SecureString).FullName)
+                {
+                    result[field.Name] = PSObject.AsPSObject(ToSecureString(Server.ReadInput(fullMessage, true)));
+                    continue;
+                }
+                if (field.ParameterTypeFullName == typeof(PSCredential).FullName)
+                {
+                    result[field.Name] = PSObject.AsPSObject(PromptForCredential(caption, message, null, null));
+                    continue;
+                }
+                var answer = Server.ReadInput(fullMessage, false);
+                if (answer.Length == 0 && field.DefaultValue != null)
+                {
+                    result[field.Name] = field.DefaultValue;
+                    continue;
+                }
+                var targetType = Type.GetType(field.ParameterTypeFullName, false) ?? typeof(string);
+                result[field.Name] = PSObject.AsPSObject(LanguagePrimitives.ConvertTo(answer, targetType, CultureInfo.CurrentCulture));
+            }
+            return result;
+        }
+
+        public override PSCredential PromptForCredential(string caption, string message, string userName, string targetName)
+        {
+            if (String.IsNullOrEmpty(userName))
+                userName = Server.ReadInput(JoinMessage(caption, message, "User name"), false);
+            var secret = ToSecureString(Server.ReadInput(JoinMessage(caption, message, "Password for " + userName), true));
+            return new PSCredential(userName, secret);
+        }
+
+        public override PSCredential PromptForCredential(string caption, string message, string userName, string targetName,
+            PSCredentialTypes allowedCredentialTypes, PSCredentialUIOptions options)
+        {
+            return PromptForCredential(caption, message, userName, targetName);
+        }
+
+        public override int PromptForChoice(string caption, string message, Collection<ChoiceDescription> choices, int defaultChoice)
+        {
+            var text = new StringBuilder(JoinMessage(caption, message, null));
+            for (int i = 0; i < choices.Count; i++)
+                text.AppendLine().Append(i + 1).Append(". ").Append(choices[i].Label.Replace("&", String.Empty));
+            text.AppendLine().Append("Enter a choice number");
+            if (defaultChoice >= 0) text.Append(" (Enter = ").Append(defaultChoice + 1).Append(")");
+            while (true)
+            {
+                var reply = Server.ReadInput(text.ToString(), false);
+                if (reply.Length == 0 && defaultChoice >= 0 && defaultChoice < choices.Count) return defaultChoice;
+                int selected;
+                if (Int32.TryParse(reply, out selected) && selected >= 1 && selected <= choices.Count) return selected - 1;
+                Server.Output("Warning", "Choose one of the displayed numbers." + Environment.NewLine);
+            }
+        }
+
+        private static SecureString ToSecureString(string value)
+        {
+            var secure = new SecureString();
+            foreach (var character in value) secure.AppendChar(character);
+            secure.MakeReadOnly();
+            return secure;
+        }
+
+        private static string JoinMessage(string caption, string message, string field)
+        {
+            return String.Join(Environment.NewLine, new[] { caption ?? String.Empty, message ?? String.Empty, field ?? String.Empty }).Trim();
+        }
+    }
+
+    internal sealed class CalShellRawUserInterface : PSHostRawUserInterface
+    {
+        private ConsoleColor foreground = ConsoleColor.Gray;
+        private ConsoleColor background = ConsoleColor.Black;
+        private Size buffer = new Size(160, 3000);
+        private Size window = new Size(160, 40);
+        private Coordinates cursor = new Coordinates(0, 0);
+        private Coordinates position = new Coordinates(0, 0);
+        private int cursorSize = 25;
+        private string title = "CalShell Studio";
+        public override ConsoleColor ForegroundColor { get { return foreground; } set { foreground = value; } }
+        public override ConsoleColor BackgroundColor { get { return background; } set { background = value; } }
+        public override Size BufferSize { get { return buffer; } set { buffer = value; } }
+        public override Size WindowSize { get { return window; } set { window = value; } }
+        public override Coordinates CursorPosition { get { return cursor; } set { cursor = value; } }
+        public override Coordinates WindowPosition { get { return position; } set { position = value; } }
+        public override int CursorSize { get { return cursorSize; } set { cursorSize = value; } }
+        public override string WindowTitle { get { return title; } set { title = value; } }
+        public override Size MaxPhysicalWindowSize { get { return new Size(240, 100); } }
+        public override Size MaxWindowSize { get { return new Size(240, 100); } }
+        public override bool KeyAvailable { get { return false; } }
+        public override void FlushInputBuffer() { }
+        public override KeyInfo ReadKey(ReadKeyOptions options) { throw Unsupported(); }
+        public override BufferCell[,] GetBufferContents(Rectangle rectangle) { throw Unsupported(); }
+        public override void SetBufferContents(Coordinates origin, BufferCell[,] contents) { throw Unsupported(); }
+        public override void SetBufferContents(Rectangle rectangle, BufferCell fill)
+        {
+            if (rectangle.Left == -1 && rectangle.Top == -1) Server.Output("Host", Environment.NewLine);
+            else throw Unsupported();
+        }
+        public override void ScrollBufferContents(Rectangle source, Coordinates destination, Rectangle clip, BufferCell fill) { throw Unsupported(); }
+        private static PSNotSupportedException Unsupported()
+        {
+            return new PSNotSupportedException("This preview provides an ISE-style output console, not a terminal emulator. Use an external PowerShell terminal for interactive native applications or raw console input.");
+        }
+    }
+}

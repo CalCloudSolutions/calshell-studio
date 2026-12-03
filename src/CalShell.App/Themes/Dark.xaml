@@ -1,0 +1,16 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="AppBackground" Color="#18212D" />
+  <SolidColorBrush x:Key="AppForeground" Color="#DBE6F2" />
+  <SolidColorBrush x:Key="MutedForeground" Color="#A2B2C7" />
+  <SolidColorBrush x:Key="ChromeBackground" Color="#222E3E" />
+  <SolidColorBrush x:Key="PanelBackground" Color="#1D2836" />
+  <SolidColorBrush x:Key="EditorBackground" Color="#141D28" />
+  <SolidColorBrush x:Key="ControlBackground" Color="#2A3849" />
+  <SolidColorBrush x:Key="AppBorder" Color="#34465D" />
+  <SolidColorBrush x:Key="AccentBrush" Color="#78CCDC" />
+  <SolidColorBrush x:Key="AccentForeground" Color="#10262F" />
+  <SolidColorBrush x:Key="SelectionBrush" Color="#305C70" />
+  <SolidColorBrush x:Key="WarningBackground" Color="#41371F" />
+  <SolidColorBrush x:Key="WarningForeground" Color="#EDCC87" />
+  <SolidColorBrush x:Key="AddedBackground" Color="#203B32" />
+</ResourceDictionary>
