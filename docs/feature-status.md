@@ -2,7 +2,7 @@
 
 Snapshot: 2026-12-03, version 0.1.0-alpha.1.
 
-**Source implementation is not runtime validation.** The initial authoring environment has no .NET SDK or PowerShell runtime. The source has been statically reviewed, but compilation, Windows engine checks and manual UI checks must pass before this alpha is treated as usable. Consult the actual commit's [Windows Actions run](https://github.com/CalCloudSolutions/calshell-studio/actions), not this document, for CI results.
+**The initial Windows build and automated engine checks passed.** [Run 1](https://github.com/CalCloudSolutions/calshell-studio/actions/runs/47160950956) compiled source commit `f1fd98c655d0d2a635844aee71417e48236f75e4`, passed the offline harness and real PowerShell 7.7.0 / Windows PowerShell 5.1 checks, and uploaded the portable alpha artifact. Manual Windows UI, live Git authentication, live AI and production acceptance remain outstanding. See the [validation record](validation.md) and the actual commit's [Actions run](https://github.com/CalCloudSolutions/calshell-studio/actions).
 
 ## Implemented in the source
 
@@ -23,9 +23,9 @@ Snapshot: 2026-12-03, version 0.1.0-alpha.1.
 | Script Assist | Optional OpenAI Responses API, explicit model and selected-context preview, explain/review/proposed replacement | API access and billing required; no other provider adapter yet |
 | AI edits | Review proposal, explicit Apply, stale-document and engine checks | AI cannot execute code or prove safety/correctness |
 | Secret storage | DPAPI current-user storage outside script directories | Does not protect against malicious code already running as the same Windows user |
-| Build pipeline | Windows restore/build, offline checks, real PS7 and 5.1 smoke checks, portable ZIP and SHA-256 | Pending the first actual CI run; artifacts are unsigned development builds |
+| Build pipeline | Windows restore/build, offline checks, real PS7 and 5.1 smoke checks, portable ZIP and SHA-256 | Initial CI passed; artifacts are unsigned development builds |
 
-## Automated coverage prepared
+## Automated coverage passed in CI
 
 The smoke harness runs synthetic fixtures. It checks engine identity, session persistence and isolation, output streams, streamed volume, saved-file path semantics, plain/secure/cancelled prompts, overlapping execution rejection, stopping and error recovery. Offline checks cover Git output parsing, clone URL restrictions, credential redaction and AI replacement parsing.
 

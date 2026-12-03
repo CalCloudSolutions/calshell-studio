@@ -1,6 +1,25 @@
-# Initial validation record
+# Validation record
 
 Recorded 2026-12-03 for the initial 0.1.0-alpha.1 source snapshot.
+
+## Observed Windows CI result
+
+[Windows build and engine checks, run 1](https://github.com/CalCloudSolutions/calshell-studio/actions/runs/47160950956) completed successfully for source commit `f1fd98c655d0d2a635844aee71417e48236f75e4` on 2026-12-03.
+
+| Check | Observed result |
+| --- | --- |
+| Runner | GitHub-hosted Windows Server 2025 x64 |
+| SDK | .NET 10.0.404 |
+| Restore and compilation | Succeeded, 0 errors; 2 NU1510 warnings for explicit references already supplied by the framework |
+| Offline Git/AI boundary checks | Passed |
+| PowerShell 7.7.0 | Release archive checksum verified; real-engine smoke checks passed |
+| Windows PowerShell 5.1 | OS-provided engine smoke checks passed |
+| Publish | Framework-dependent Windows x64 package created, including required runtime bridge assets |
+| Artifact upload | Portable alpha ZIP and SHA256SUMS.txt uploaded successfully |
+
+The two compiler-step warnings concern redundant `System.Security.Cryptography.ProtectedData` and `System.Text.Encoding.CodePages` package references. The upload Action also emitted Node deprecation warnings; these did not fail the run. This result does not claim a manual GUI, authenticated Git, live AI, enterprise-policy or production workflow test.
+
+The [development artifact](https://github.com/CalCloudSolutions/calshell-studio/actions/runs/47160950956/artifacts/15754175956) is unsigned and subject to the workflow's 14-day artifact retention. Later commits and artifacts must be assessed using their own runs.
 
 ## Performed during authoring
 
@@ -18,11 +37,11 @@ The source review fixed save/run and Git/run overlap, stale diff responses, hidd
 
 ## Not performed in the authoring environment
 
-There was no available .NET SDK, PowerShell runtime or Windows desktop in that environment. Consequently, this record does **not** claim a successful compilation, smoke-test run, Windows GUI test, live AI request, Git Credential Manager login or production acceptance test.
+There was no available .NET SDK, PowerShell runtime or Windows desktop in the local authoring environment. Local static checks alone therefore did not establish compilation or runtime correctness. The successful Windows compilation and smoke-test results above were observed separately in GitHub Actions. A Windows GUI test, live AI request, Git Credential Manager login and production acceptance test remain unperformed.
 
-## Required automated gate
+## Automated gate for subsequent changes
 
-The committed Windows workflow restores dependencies, builds all projects, runs the offline harness, checks a checksum-pinned PowerShell 7.7.0 runtime and OS-provided Windows PowerShell 5.1, and packages the app only after those checks succeed. Review the [Actions run for the relevant commit](https://github.com/CalCloudSolutions/calshell-studio/actions) for observed results. The presence of a workflow file does not establish that it has run or passed.
+The committed Windows workflow restores dependencies, builds all projects, runs the offline harness, checks a checksum-pinned PowerShell 7.7.0 runtime and OS-provided Windows PowerShell 5.1, and packages the app only after those checks succeed. Review the [Actions run for the relevant commit](https://github.com/CalCloudSolutions/calshell-studio/actions) for observed results.
 
 ## Required manual gate
 
