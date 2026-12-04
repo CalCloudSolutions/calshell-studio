@@ -3,7 +3,9 @@
 param(
     [string]$PowerShell7Path,
     [ValidateSet('Debug', 'Release')]
-    [string]$Configuration = 'Release'
+    [string]$Configuration = 'Release',
+    [switch]$Msix,
+    [string]$MakeAppxPath
 )
 
 Set-StrictMode -Version Latest
@@ -87,6 +89,10 @@ https://github.com/CalCloudSolutions/calshell-studio
         Set-Content -LiteralPath (Join-Path $PSScriptRoot 'artifacts\SHA256SUMS.txt') -Encoding ASCII
     Write-Host ('Build and engine checks completed. Package: {0}' -f $archivePath)
     Write-Host 'Manual Windows UI, Git authentication and live AI validation remain separate checks.'
+    if ($Msix) {
+        & (Join-Path $PSScriptRoot 'packaging\msix\Build-Msix.ps1') -Configuration $Configuration `
+            -PowerShell7Path $PowerShell7Path -MakeAppxPath $MakeAppxPath
+    }
 }
 finally {
     Pop-Location

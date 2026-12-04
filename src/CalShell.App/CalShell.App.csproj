@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../../packaging/msix/Assets/CalShell.ico</ApplicationIcon>
     <AssemblyName>CalShell</AssemblyName>
     <RootNamespace>CalShell.App</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
