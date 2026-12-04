@@ -12,7 +12,7 @@ This milestone adds an **unsigned x64 Store packaging candidate**, alongside the
 | Package family name | `CalCloud.CalShellStudio_n3hgpwaa4xhb8` |
 | Store ID | `9PJ5JX65220H` |
 
-These values are the owner's supplied transcription, also recorded in the earlier project chat. The original Partner Center screenshot was not available in the implementation environment: **visual comparison against that screenshot is still required before submission**. Do not commit account screenshots or unrelated personal identifiers. `Test-Msix.ps1` derives the PFN from Name and Publisher through Windows `PackageFamilyNameFromId`; that checks internal consistency, not Partner Center ownership. The Store ID is listing metadata, not a manifest identity attribute.
+All five values above were visually verified against the CalShell Studio Product identity screenshot from Microsoft Partner Center on December 4, 2026. The three manifest fields match the screenshot exactly. `Test-Msix.ps1` derives the PFN from Name and Publisher using Windows `PackageFamilyNameFromId`. The Store ID is listing metadata. Keep Partner Center screenshots and unrelated identifiers out of the repository.
 
 MSIX package version starts at `1.0.0.0`, independently of the application's `0.1.0-alpha.1` version. The Store requires a positive major, UInt16 components, and a zero fourth component. This does not make the alpha a stable release. Increment the first three components deliberately before future submissions; never reuse a published version for different payloads.
 
@@ -77,7 +77,7 @@ Use a disposable Windows test VM and synthetic data. Installation is a later, se
 
 Once an approved signing/test-distribution route is available:
 
-- Verify the original Product identity screenshot, then install using the approved route and read the installed identity with `Get-AppxPackage -Name 'CalCloud.CalShellStudio'`. Check Name, Publisher, Version, Architecture and PackageFamilyName.
+- Install using the approved route and read the installed identity with `Get-AppxPackage -Name 'CalCloud.CalShellStudio'`. Check Name, Publisher, Version, Architecture and PackageFamilyName.
 - Activate from Start, check icon/taskbar/DPI/keyboard behavior, and confirm standard-user execution.
 - On a clean VM without a machine-wide .NET Desktop Runtime, confirm WPF startup. Check both-engine discovery and actual execution from the installed package, including a missing PowerShell 7 installation.
 - Exercise bridge startup from the read-only WindowsApps package folder, file open/save/encoding/recovery outside the package, Unicode paths, module imports, prompts, stop/restart and policy-blocked errors. Test Git/module visibility and local settings/credential persistence without placing secrets in evidence.
