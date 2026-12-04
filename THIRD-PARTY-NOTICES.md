@@ -34,6 +34,8 @@ SOFTWARE.
 
 .NET and Microsoft-supplied runtime components are covered by their own distribution notices. See https://github.com/dotnet/runtime/blob/main/LICENSE.TXT and the notices included with the runtime. Framework-dependent packages require a separately installed .NET Desktop Runtime.
 
+The self-contained MSIX redistributes .NET and Windows Desktop runtime components. Its `RuntimeNotices` directory preserves the license and notice files supplied by the exact restored runtime packs; those binary-distribution terms govern those components. See also https://github.com/dotnet/core/blob/main/license-information.md. The application must be rebuilt and released to update its bundled runtime.
+
 ## Independently installed programs
 
-PowerShell, Windows PowerShell, Git, and Git Credential Manager are not included in the framework-dependent CalShell package. They retain their original licenses and update lifecycles.
+PowerShell, Windows PowerShell, Git, and Git Credential Manager are not included in either CalShell distribution. They retain their original licenses and update lifecycles.
