@@ -1,0 +1,33 @@
+# CalShell Studio Privacy Policy
+
+Last updated: December 4, 2026
+
+CalShell Studio is a Windows PowerShell workspace by CalCloud Solutions. This policy describes how the app handles information when you edit and run scripts, use Git, or request optional Script Assist.
+
+## Files, preferences and recovery
+
+The app reads files and folders you choose to open and writes scripts to locations you choose. Your scripts and file paths may contain personal information. The editor keeps this information on your computer unless you choose to share it, such as through Git or Script Assist, or run a script that sends it elsewhere.
+
+CalShell stores preferences such as appearance, editor font size and the selected AI model in your Windows user profile. It can keep a local copy of unsaved edits so you can recover them after an interrupted session. Windows Data Protection API (DPAPI) protects these recovery drafts for your Windows user account. CalShell also uses DPAPI to protect an OpenAI API key if you choose to save one. The saved key is kept in app data outside your script workspace.
+
+You can access and manage saved scripts in the folders where you saved them. You can decline recovery when the app offers to restore drafts. Use the saved-key removal option in Script Assist to delete the stored API key from CalShell. To revoke an API key, use the controls in your OpenAI account.
+
+## Running scripts
+
+CalShell starts the PowerShell engine you select when you run a command or script in a trusted workspace. The commands you run use your Windows permissions. They may read, change or transmit information depending on their contents and the modules or services they call. Review scripts before running them, especially when they handle personal or confidential information.
+
+## Git and GitHub
+
+If you use CalShell’s Git features, the app calls the Git tools installed on your computer. When you choose a remote operation, such as clone, fetch, pull or push, those tools communicate with GitHub. A push can send repository contents, commit messages, and author information such as a name or email address. Installed Git credential tools handle authentication. GitHub handles data it receives under the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+
+## Optional Script Assist
+
+Script Assist sends a request only after you preview a code selection and choose to send it. The request goes directly to the OpenAI API over HTTPS. It includes the selected source text, your instruction, the target PowerShell engine and the model you specified. Your OpenAI API key authenticates the request.
+
+Share only the code and context needed for your request. Avoid sending personal information, secrets, or confidential material. CalShell asks OpenAI to disable response storage using the API’s `store` setting. OpenAI’s processing, monitoring and retention rules still apply. See [OpenAI’s API data controls](https://developers.openai.com/api/docs/guides/your-data).
+
+You can use the editor and PowerShell features without making a Script Assist request. You decide what text to send each time. For information already sent to GitHub or OpenAI, use the appropriate service’s privacy and account controls.
+
+## Privacy requests
+
+For questions about this policy or to request access to, correction of, or deletion of personal information held by CalCloud Solutions in connection with CalShell Studio, contact us through [CalCloud.me](https://CalCloud.me). Please leave API keys, scripts and other sensitive information out of your initial message.
