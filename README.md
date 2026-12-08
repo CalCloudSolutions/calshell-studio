@@ -1,5 +1,7 @@
 # CalShell Studio
 
+MSIX development packaging: see [Microsoft Store packaging](docs/msix-packaging.md) for the unsigned self-contained x64 candidate, retained portable ZIP, automated checks and outstanding installation/certification tests. No Store submission or publication is performed by CI.
+
 **A PowerShell workspace by CalCloud.**
 
 A native Windows scripting workbench with separate PowerShell 7 and Windows PowerShell 5.1 sessions, a local script explorer, explicit Git workflows, optional Script Assist, and light, dark, and system appearance.

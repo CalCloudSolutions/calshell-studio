@@ -4,7 +4,7 @@
 
 Build on Windows x64 with the .NET 10 SDK, stable PowerShell 7, and Windows PowerShell 5.1. The project uses WPF, so a Linux source-review environment cannot establish native UI behavior.
 
-The framework-dependent output needs the .NET 10 Desktop Runtime on the user's computer. PowerShell and Git remain separate installations. A single self-contained installer is a later packaging option; no download-size or memory benchmark is claimed yet.
+The framework-dependent ZIP needs the .NET 10 Desktop Runtime on the user's computer. The optional MSIX contains its own .NET runtime. PowerShell and Git remain separate installations in both distributions. See [MSIX packaging](msix-packaging.md) for Windows SDK prerequisites, identity checks, CI coverage and outstanding installed-package tests. No download-size or memory benchmark is claimed yet.
 
 ## Build entry point
 
@@ -14,6 +14,8 @@ Run `build.ps1` from a reviewed local checkout. It restores NuGet dependencies, 
 # CHANGE: local dependency restore, build/test output and portable ZIP.
 .\build.ps1
 ```
+
+Add `-Msix` to build and validate an unsigned, self-contained x64 Store packaging candidate after the existing ZIP and dual-engine checks. This does not sign, install or submit the package.
 
 For an explicitly installed portable PowerShell runtime, provide its absolute path:
 
