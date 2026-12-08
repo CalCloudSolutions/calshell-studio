@@ -70,11 +70,16 @@ public partial class MainWindow : Window
         _outputTimer.Start();
     }
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ThemeManager.Apply(_settings.Theme);
+    }
+
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         try
         {
-            ThemeManager.Apply(_settings.Theme);
             using (var identity = WindowsIdentity.GetCurrent()) _isElevated = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
             PermissionStatusText.Text = _isElevated ? "ADMINISTRATOR · scripts inherit elevation" : "Standard user";
             if (_isElevated) PermissionStatusText.SetResourceReference(TextBlock.ForegroundProperty, "WarningForeground");
@@ -726,7 +731,13 @@ public partial class MainWindow : Window
     private void ApplyTheme() { ThemeManager.Apply(_settings.Theme); foreach (var doc in _documents.Values) ApplyEditorTheme(doc); }
     private void SystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
-        if (_settings.Theme == "System" && !Dispatcher.HasShutdownStarted) Dispatcher.InvokeAsync(ApplyTheme);
+        if (Dispatcher.HasShutdownStarted) return;
+        if (_settings.Theme == "System") Dispatcher.InvokeAsync(ApplyTheme);
+        else if (e.Category == UserPreferenceCategory.Accessibility)
+            Dispatcher.InvokeAsync(() =>
+            {
+                foreach (Window window in Application.Current.Windows) ThemeManager.ApplyTitleBar(window);
+            });
     }
     private void ZoomIn_Click(object sender, RoutedEventArgs e) => ChangeFontSize(1);
     private void ZoomOut_Click(object sender, RoutedEventArgs e) => ChangeFontSize(-1);

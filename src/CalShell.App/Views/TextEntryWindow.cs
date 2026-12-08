@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using CalShell.App.Services;
 
 namespace CalShell.App.Views;
 
@@ -9,6 +10,12 @@ internal sealed class TextEntryWindow : Window
     private readonly PasswordBox _password = new();
     private readonly bool _secret;
     public string Response => _secret ? _password.Password : _text.Text;
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ThemeManager.ApplyTitleBar(this);
+    }
 
     public TextEntryWindow(string title, string message, bool secret = false, string initialValue = "", string acceptLabel = "Continue")
     {

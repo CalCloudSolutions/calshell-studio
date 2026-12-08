@@ -7,6 +7,7 @@
   <SolidColorBrush x:Key="EditorBackground" Color="#FFFFFF" />
   <SolidColorBrush x:Key="ControlBackground" Color="#FFFFFF" />
   <SolidColorBrush x:Key="AppBorder" Color="#D3DDE8" />
+  <SolidColorBrush x:Key="ScrollThumbBrush" Color="#71849A" />
   <SolidColorBrush x:Key="AccentBrush" Color="#155F72" />
   <SolidColorBrush x:Key="AccentForeground" Color="#FFFFFF" />
   <SolidColorBrush x:Key="SelectionBrush" Color="#BEDFEA" />

@@ -62,7 +62,7 @@
       <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
         <Border Background="{DynamicResource ControlBackground}" BorderBrush="{DynamicResource AppBorder}" BorderThickness="1" CornerRadius="4"
                 MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
-          <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" CanContentScroll="True">
+          <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" CanContentScroll="True" VerticalScrollBarVisibility="Auto">
             <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
           </ScrollViewer>
         </Border>
@@ -186,7 +186,7 @@
       <Setter.Value>
         <ControlTemplate TargetType="ContextMenu">
           <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource AppBorder}" BorderThickness="1" CornerRadius="4" Padding="3">
-            <ScrollViewer CanContentScroll="True"><ItemsPresenter /></ScrollViewer>
+            <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto"><ItemsPresenter /></ScrollViewer>
           </Border>
         </ControlTemplate>
       </Setter.Value>
@@ -204,7 +204,7 @@
               <TextBlock x:Name="Gesture" DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" Foreground="{DynamicResource MutedForeground}" Margin="18,0,0,0" />
               <Popup x:Name="PART_Popup" Placement="Right" AllowsTransparency="True" Focusable="False" IsOpen="{TemplateBinding IsSubmenuOpen}">
                 <Border Background="{DynamicResource ControlBackground}" BorderBrush="{DynamicResource AppBorder}" BorderThickness="1" CornerRadius="4" Padding="3">
-                  <ScrollViewer CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" /></ScrollViewer>
+                  <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" /></ScrollViewer>
                 </Border>
               </Popup>
               <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" />

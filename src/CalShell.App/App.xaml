@@ -4,6 +4,7 @@
       <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="Themes/Light.xaml" />
         <ResourceDictionary Source="Themes/Controls.xaml" />
+        <ResourceDictionary Source="Themes/ScrollBars.xaml" />
         <ResourceDictionary Source="Themes/Explorer.xaml" />
       </ResourceDictionary.MergedDictionaries>
       <Style TargetType="Window"><Setter Property="Background" Value="{DynamicResource AppBackground}" /><Setter Property="Foreground" Value="{DynamicResource AppForeground}" /><Setter Property="FontFamily" Value="Segoe UI" /><Setter Property="FontSize" Value="13" /></Style>
