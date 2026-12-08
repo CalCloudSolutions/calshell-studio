@@ -9,7 +9,7 @@ Snapshot: 2026-12-03, version 0.1.0-alpha.1.
 | Area | Included | Current limits |
 | --- | --- | --- |
 | Native application | .NET 10 WPF, AvalonEdit, CalShell identity | Windows x64 is the initial target; performance is not yet measured |
-| Editor | Multiple tabs, open/save/save-as, dirty-state prompts, syntax highlighting, line numbers, search, zoom | No PSES IntelliSense, diagnostics or debugger yet |
+| Editor | Multiple tabs, open/save/save-as, dirty-state prompts, syntax highlighting, line numbers, search, zoom and PowerShell 7 cmdlet/parameter suggestions | Suggestions use the engine's built-in modules; PSES navigation, diagnostics and debugging are planned |
 | File integrity | Encoding preservation, new UTF-8 BOM scripts, file-change detection, atomic replacement of existing files | Manual Windows validation of metadata and unusual encodings remains required |
 | Recovery | User-scoped Windows-encrypted dirty-document recovery | Does not restore live sessions, authenticated connections or console history |
 | Appearance | Light, dark and system themes | Manual contrast, high-contrast and screen-reader audit remains required |
@@ -20,8 +20,8 @@ Snapshot: 2026-12-03, version 0.1.0-alpha.1.
 | Workspace trust | New workspaces begin untrusted; explicit execution/integration actions | Trust and separate processes are not security sandboxes |
 | Git | Status, staged/unstaged diff, selected-file stage, commit, fetch, fast-forward-only pull, push, clone | One HTTPS github.com origin; Git for Windows and GCM required; no SSH/custom hosts |
 | Git boundaries | Hooks, external diff, textconv and content filters disabled; signed-commit requirements respected by declining unsupported commits | Filter/LFS workspaces and required signing need an existing Git client; clone/pull warnings explain this |
-| Script Assist | Optional OpenAI Responses API, explicit model and selected-context preview, explain/review/proposed replacement | API access and billing required; no other provider adapter yet |
-| AI edits | Review proposal, explicit Apply, stale-document and engine checks | AI cannot execute code or prove safety/correctness |
+| Script Assist | Optional OpenAI Responses API, request preview, prompt-only drafts, selected-code explanation, review and replacement | API access and billing required; no other provider adapter yet |
+| AI edits | Review proposed code, copy a command, open a draft tab, or apply a replacement with stale-document checks | Execution remains a separate user action |
 | Secret storage | DPAPI current-user storage outside script directories | Does not protect against malicious code already running as the same Windows user |
 | Build pipeline | Windows restore/build, offline checks, real PS7 and 5.1 smoke checks, portable ZIP and SHA-256 | Initial CI passed; artifacts are unsigned development builds |
 
@@ -33,7 +33,7 @@ These checks do not substitute for UI acceptance testing, live Git Credential Ma
 
 ## Planned, not implemented
 
-- PowerShell Editor Services completion, hover, navigation, diagnostics and formatting.
+- PowerShell Editor Services hover, navigation, diagnostics and formatting.
 - Debug adapter, breakpoints, watches, stepping and call stack.
 - Command explorer, parameter forms, richer snippets and Pester UI.
 - Remote SSH/WSMan sessions, full terminal/ConPTY support and structured object views.

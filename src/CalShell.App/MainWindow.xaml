@@ -1,10 +1,10 @@
-<Window x:Class="CalShell.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="CalShell Studio" Width="1380" Height="900" MinWidth="1000" MinHeight="650" Style="{StaticResource {x:Type Window}}" Loaded="Window_Loaded" Closing="Window_Closing" PreviewKeyDown="Window_PreviewKeyDown">
+<Window x:Class="CalShell.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ai="clr-namespace:CalShell.Core.AI;assembly=CalShell.Core" Title="CalShell Studio" Width="1380" Height="900" MinWidth="1000" MinHeight="650" Style="{StaticResource {x:Type Window}}" Loaded="Window_Loaded" Closing="Window_Closing" PreviewKeyDown="Window_PreviewKeyDown">
   <Grid Background="{DynamicResource AppBackground}">
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
     <Menu Grid.Row="0">
       <MenuItem Header="_File"><MenuItem Header="_New script" InputGestureText="Ctrl+N" Click="New_Click" /><MenuItem Header="_Open script..." InputGestureText="Ctrl+O" Click="OpenFile_Click" /><MenuItem Header="Open _folder..." Click="OpenFolder_Click" /><Separator /><MenuItem Header="_Save" InputGestureText="Ctrl+S" Click="Save_Click" /><MenuItem Header="Save _as..." InputGestureText="Ctrl+Shift+S" Click="SaveAs_Click" /><MenuItem Header="Reload from disk" Click="ReloadScript_Click" /><Separator /><MenuItem Header="E_xit" Click="Exit_Click" /></MenuItem>
       <MenuItem Header="_Run"><MenuItem Header="Run saved script" InputGestureText="F5" Click="RunScript_Click" /><MenuItem Header="Run selection / current line" InputGestureText="F8" Click="RunSelection_Click" /><MenuItem Header="Stop session execution" Click="Stop_Click" /><Separator /><MenuItem Header="Restart active session" Click="Restart_Click" /><MenuItem Header="Open native terminal" Click="Terminal_Click" /></MenuItem>
-      <MenuItem Header="_View"><MenuItem Header="Git panel" Click="ShowGit_Click" /><MenuItem Header="Script Assist" Click="ShowAi_Click" /><MenuItem Header="Larger editor text" Click="ZoomIn_Click" /><MenuItem Header="Smaller editor text" Click="ZoomOut_Click" /></MenuItem>
+      <MenuItem Header="_View"><MenuItem Header="PowerShell suggestions" InputGestureText="Ctrl+Space" Click="CompleteEditor_Click" /><MenuItem Header="Git panel" Click="ShowGit_Click" /><MenuItem Header="Script Assist" Click="ShowAi_Click" /><MenuItem Header="Larger editor text" Click="ZoomIn_Click" /><MenuItem Header="Smaller editor text" Click="ZoomOut_Click" /></MenuItem>
       <MenuItem Header="_Help"><MenuItem Header="About this alpha" Click="About_Click" /></MenuItem>
     </Menu>
     <Border Grid.Row="1" Background="{DynamicResource ChromeBackground}" Padding="16,12" BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,0,0,1">
@@ -115,24 +115,36 @@
           </StackPanel></ScrollViewer></TabItem>
           <TabItem x:Name="AiTab" Header="Script Assist"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="12">
             <TextBlock Text="Script Assist" FontSize="16" FontWeight="SemiBold" />
-            <TextBlock Text="Script Assist is optional and uses live generative AI from OpenAI. Requests include the previewed code, your instruction, the engine label and the selected model. Review generated output before use. OpenAI bills API usage to your account." FontSize="12" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" Margin="0,7" />
+            <TextBlock Text="Optional live generative AI from OpenAI. Review the request before sending and the result before use. OpenAI bills API usage to your account." FontSize="12" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" Margin="0,7" />
             <TextBlock Text="API key" Style="{StaticResource LabelText}" /><PasswordBox x:Name="ApiKeyBox" />
             <WrapPanel><Button Content="Save key on this PC" Click="SaveApiKey_Click" /><Button Content="Forget key" Click="ForgetApiKey_Click" /></WrapPanel>
             <TextBlock x:Name="KeyStatusText" Text="Keys are protected for your Windows user with DPAPI." FontSize="11" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" />
-            <TextBlock Text="Model ID" Style="{StaticResource LabelText}" /><TextBox x:Name="AiModelBox" ToolTip="Enter an API model ID available to your OpenAI project." />
-            <TextBlock Text="Action" Style="{StaticResource LabelText}" /><ComboBox x:Name="AiActionBox" SelectedIndex="0"><ComboBoxItem Content="Explain selection" /><ComboBoxItem Content="Review selection" /><ComboBoxItem Content="Propose replacement" /></ComboBox>
-            <TextBlock Text="Your prompt" Style="{StaticResource LabelText}" /><TextBox x:Name="AiPromptBox" Height="65" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" />
-            <Button Content="Preview selected code" Click="PrepareAi_Click" HorizontalAlignment="Left" />
-            <TextBlock x:Name="AiScopeText" Text="Select code in an editor tab, then preview it here." FontSize="11" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" Margin="2,5" />
-            <TextBox x:Name="AiContextBox" IsReadOnly="True" Height="120" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="11" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
-            <WrapPanel><Button x:Name="SendAiButton" Content="Send preview to OpenAI" Style="{StaticResource PrimaryButton}" Click="SendAi_Click" /><Button x:Name="CancelAiButton" Content="Cancel" Click="CancelAi_Click" IsEnabled="False" /></WrapPanel>
+            <TextBlock Text="Model ID" Style="{StaticResource LabelText}" /><TextBox x:Name="AiModelBox" TextChanged="AiInputs_Changed" ToolTip="Enter an API model ID available to your OpenAI project." />
+            <TextBlock Text="Action" Style="{StaticResource LabelText}" />
+            <ComboBox x:Name="AiActionBox" SelectedIndex="0" SelectionChanged="AiInputs_Changed">
+              <ComboBoxItem Content="Explain selection" Tag="{x:Static ai:AiAction.ExplainSelection}" />
+              <ComboBoxItem Content="Review selection" Tag="{x:Static ai:AiAction.ReviewSelection}" />
+              <ComboBoxItem Content="Propose replacement" Tag="{x:Static ai:AiAction.ReplaceSelection}" />
+              <ComboBoxItem Content="Draft script" Tag="{x:Static ai:AiAction.DraftScript}" />
+              <ComboBoxItem Content="Draft command" Tag="{x:Static ai:AiAction.DraftCommand}" />
+            </ComboBox>
+            <TextBlock Text="Your instruction" Style="{StaticResource LabelText}" /><TextBox x:Name="AiPromptBox" TextChanged="AiInputs_Changed" Height="65" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" />
+            <Button Content="Preview request" Click="PrepareAi_Click" HorizontalAlignment="Left" />
+            <TextBlock x:Name="AiScopeText" Text="Select PowerShell code in the editor to include it in the request." FontSize="11" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" Margin="2,5" />
+            <TextBox x:Name="AiContextBox" IsReadOnly="True" Visibility="Collapsed" MinHeight="85" MaxHeight="160" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Request preview" />
+            <WrapPanel><Button x:Name="SendAiButton" Content="Send preview to OpenAI" Style="{StaticResource PrimaryButton}" Click="SendAi_Click" IsEnabled="False" /><Button x:Name="CancelAiButton" Content="Cancel" Click="CancelAi_Click" IsEnabled="False" /></WrapPanel>
             <TextBlock x:Name="AiStatusText" Text="No request sent." FontSize="11" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" Margin="2,5" />
             <TextBlock Text="AI-generated response" Style="{StaticResource LabelText}" /><TextBox x:Name="AiResponseBox" IsReadOnly="True" MinHeight="110" MaxHeight="260" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" />
             <Button Content="Report inappropriate output" Click="ReportAiOutput_Click" HorizontalAlignment="Left" />
             <TextBlock Text="Opens the CalCloud.me contact form. Describe the issue and remove sensitive details from any excerpt you include." FontSize="11" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" Margin="2,4" />
-            <TextBlock Text="Proposed replacement · review before applying" Style="{StaticResource LabelText}" TextWrapping="Wrap" /><TextBox x:Name="AiReplacementBox" IsReadOnly="True" Height="130" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="11" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
-            <Button x:Name="ApplyAiButton" Content="Apply replacement to editor" Click="ApplyAi_Click" IsEnabled="False" HorizontalAlignment="Left" />
-            <TextBlock Text="Applying edits never runs the script. A stale editor snapshot blocks the edit. AI output still needs your technical review." FontSize="11" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" Margin="2,8" />
+            <StackPanel x:Name="AiCodeSection" Visibility="Collapsed">
+              <TextBlock Text="Suggested code" Style="{StaticResource LabelText}" />
+              <TextBox x:Name="AiReplacementBox" IsReadOnly="True" Height="130" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="11" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
+              <WrapPanel>
+                <Button x:Name="ApplyAiButton" Content="Apply replacement to editor" Click="ApplyAi_Click" />
+                <Button x:Name="CopyAiCodeButton" Content="Copy code" Click="CopyAiCode_Click" />
+              </WrapPanel>
+            </StackPanel>
           </StackPanel></ScrollViewer></TabItem>
         </TabControl></DockPanel>
       </Border>

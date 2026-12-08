@@ -27,7 +27,7 @@ A lightweight, familiar Windows PowerShell workbench for editing, reviewing, and
 - C#/.NET 10 LTS, WPF, and AvalonEdit provide the native editor.
 - Separate persistent processes host PowerShell 7 and Windows PowerShell 5.1.
 - Engine selection is independent of the editor's own runtime version.
-- The target language-service integration is PowerShell Editor Services. Its 5.1 support is best-effort, so parity must be established by a dedicated compatibility gate.
+- The editor offers native PowerShell 7 command and parameter completion using a separate profile-free engine with its built-in modules. PowerShell Editor Services is the target for richer language features. Its 5.1 support is best-effort, so parity requires a dedicated compatibility gate.
 - Git and AI are optional integrations. Local files are ordinary files, not a proprietary database.
 
 ## Required editor behavior
@@ -91,7 +91,7 @@ Required boundaries:
 
 ## Later product features
 
-Command explorer and parameter forms; PSES completion, diagnostics and debugging; Pester integration with explicit execution; richer workspace profiles; structured object viewing/export; remote SSH/WSMan sessions; verified runtime update checks; signing and a verified application updater.
+Command explorer and parameter forms; PowerShell Editor Services diagnostics and debugging; Pester integration with explicit execution; richer workspace profiles; structured object viewing/export; remote SSH/WSMan sessions; verified runtime update checks; signing and a verified application updater.
 
 ## References
 

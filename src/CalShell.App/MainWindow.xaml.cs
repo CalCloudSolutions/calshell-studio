@@ -54,12 +54,9 @@ public partial class MainWindow : Window
     private int _untitledSequence;
     private PowerShellSession? _activeExecutionSession;
     private CancellationTokenSource? _aiCancellation;
-    private AiSnapshot? _aiSnapshot;
-    private string? _proposedReplacement;
 
     private ScriptDocument? CurrentDocument => DocumentTabs.SelectedItem is TabItem tab && _documents.TryGetValue(tab, out var doc) ? doc : null;
     private PowerShellEngine? SelectedEngine => EngineBox.SelectedItem as PowerShellEngine;
-    private sealed record AiSnapshot(ScriptDocument Document, int Start, int Length, string Text, string FullDocumentText, string Engine);
     private sealed record GitEntryView(GitStatusEntry Entry)
     {
         public string Display => $"{Entry.IndexStatus}{Entry.WorkTreeStatus}  {Entry.Path}";
@@ -127,6 +124,7 @@ public partial class MainWindow : Window
         search.SetResourceReference(BackgroundProperty, "ChromeBackground");
         search.SetResourceReference(ForegroundProperty, "AppForeground");
         search.SetResourceReference(SearchPanel.MarkerBrushProperty, "SelectionBrush");
+        AttachEditorCompletion(document);
         var tab = new TabItem { Content = document.Editor, Tag = document };
         var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
         var close = new Button { Content = "×", FontSize = 15, Padding = new Thickness(5, 0, 5, 0), MinHeight = 22, Margin = new Thickness(7, 0, 0, 0), ToolTip = "Close script" };
@@ -141,7 +139,7 @@ public partial class MainWindow : Window
             RefreshDocumentHeader(tab, document);
             ScheduleRecovery();
             RefreshDocumentStatus();
-            if (_aiSnapshot?.Document == document) ApplyAiButton.IsEnabled = CanApplyAi();
+            if (_aiPreview?.Selection?.Document == document) RefreshAiActions();
         };
         document.Editor.TextArea.Caret.PositionChanged += (_, _) => RefreshDocumentStatus();
         RefreshDocumentHeader(tab, document);
@@ -168,6 +166,7 @@ public partial class MainWindow : Window
     private void Document_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (!ReferenceEquals(e.Source, DocumentTabs)) return;
+        CloseEditorCompletion();
         RefreshDocumentStatus();
         RevealExplorerPath(CurrentDocument?.FilePath);
     }
@@ -227,7 +226,7 @@ public partial class MainWindow : Window
             var replacement = await ScriptDocument.OpenAsync(doc.FilePath);
             var tab = _documents.First(pair => pair.Value == doc).Key;
             _documents.Remove(tab); DocumentTabs.Items.Remove(tab);
-            if (_aiSnapshot?.Document == doc) ClearAiPreview();
+            if (_aiPreview?.Selection?.Document == doc) ClearAiPreview();
             AddDocument(replacement); await SaveRecoveryAsync();
             StatusText.Text = "Reloaded " + replacement.DisplayName + " from disk. Review before running.";
         }
@@ -277,7 +276,7 @@ public partial class MainWindow : Window
             if (answer == MessageBoxResult.Yes && !await SaveDocumentAsync(doc)) return false;
         }
         _documents.Remove(tab); DocumentTabs.Items.Remove(tab);
-        if (_aiSnapshot?.Document == doc) ClearAiPreview();
+        if (_aiPreview?.Selection?.Document == doc) ClearAiPreview();
         await SaveRecoveryAsync();
         return true;
     }
@@ -299,6 +298,7 @@ public partial class MainWindow : Window
             if (_sessions.Count > 0 && MessageBox.Show(this, "Changing workspace closes the current PowerShell sessions, including their variables, modules and sign-ins. Continue?", "Change workspace", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
             await CloseSessionsAsync();
             _workspace = full; _workspaceTrusted = false;
+            CloseEditorCompletion();
             WorkspaceText.Text = "Untrusted workspace: " + full;
             TrustButton.Content = "Trust workspace"; TrustButton.IsEnabled = true;
             GitRepositoryText.Text = "Refresh to inspect this repository after trusting the workspace.";
@@ -463,7 +463,8 @@ public partial class MainWindow : Window
     private void Engine_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (ConsoleOutputBox is null) return;
-        if (_aiSnapshot is not null && !string.Equals(_aiSnapshot.Engine, SelectedEngine?.Name, StringComparison.Ordinal)) ClearAiPreview();
+        CloseEditorCompletion();
+        if (_aiPreview is not null && !string.Equals(_aiPreview.Request.Engine, SelectedEngine?.Name, StringComparison.Ordinal)) ClearAiPreview();
         ConsoleOutputBox.Text = SelectedEngine is { } engine && _consoleBuffers.TryGetValue(engine.Id, out var buffer) ? buffer.ToString() : "";
         RefreshSessionStatus();
     }
@@ -675,75 +676,6 @@ public partial class MainWindow : Window
         finally { _gitBusy = false; }
     }
 
-    private void PrepareAi_Click(object sender, RoutedEventArgs e)
-    {
-        var doc = CurrentDocument;
-        if (SelectedEngine is null) { ShowInfo("Select a target PowerShell engine before preparing AI context."); return; }
-        if (doc is null || doc.Editor.SelectionLength == 0) { ShowInfo("Select the code you want to share with the AI provider, then click Preview selected code."); return; }
-        if (doc.Editor.SelectionLength > 60_000) { ShowInfo("Select less than 60,000 characters for one AI request."); return; }
-        if (_aiCancellation is not null) { ShowInfo("Wait for or cancel the current AI request before changing its context."); return; }
-        _aiSnapshot = new(doc, doc.Editor.SelectionStart, doc.Editor.SelectionLength, doc.Editor.SelectedText, doc.Editor.Text, SelectedEngine.Name);
-        AiContextBox.Text = _aiSnapshot.Text;
-        AiScopeText.Text = $"Outgoing code: {doc.DisplayName}, {_aiSnapshot.Length:N0} selected characters. Engine: {_aiSnapshot.Engine}.";
-        AiResponseBox.Clear(); AiReplacementBox.Clear(); _proposedReplacement = null; ApplyAiButton.IsEnabled = false;
-        AiStatusText.Text = "Review this selection and prompt. Nothing has been sent yet.";
-    }
-
-    private async void SendAi_Click(object sender, RoutedEventArgs e)
-    {
-        if (_aiSnapshot is null) { ShowInfo("Preview the selected code first."); return; }
-        if (SelectedEngine is null || !string.Equals(_aiSnapshot.Engine, SelectedEngine.Name, StringComparison.Ordinal)) { ShowInfo("The target engine changed. Preview the selection again before sending."); return; }
-        if (_aiCancellation is not null) return;
-        var key = ApiKeyBox.Password.Trim(); var model = AiModelBox.Text.Trim();
-        if (key.Length == 0 || model.Length == 0) { ShowInfo("Enter an OpenAI API key and a model ID available to your API project."); return; }
-        var action = (AiActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Explain selection";
-        var userPrompt = AiPromptBox.Text.Trim();
-        var prompt = action + ". " + (userPrompt.Length == 0 ? "Focus on correctness, compatibility and practical PowerShell behavior." : userPrompt);
-        if (action == "Propose replacement") prompt += " Provide the replacement for the entire selected text in exactly one fenced powershell code block. Explain it separately. Do not execute anything.";
-        else prompt += " Explain your findings; do not propose an executable replacement block unless specifically necessary for the explanation.";
-        _settings.AiModel = model; TrySaveSettings();
-        _aiCancellation = new CancellationTokenSource();
-        SendAiButton.IsEnabled = false; CancelAiButton.IsEnabled = true; ApplyAiButton.IsEnabled = false;
-        _proposedReplacement = null; AiResponseBox.Clear(); AiReplacementBox.Clear();
-        AiStatusText.Text = "Sending the previewed selection and prompt to OpenAI...";
-        var snapshot = _aiSnapshot;
-        try
-        {
-            var response = await _assistant.ExplainAsync(new AiRequest(prompt, snapshot.Text, snapshot.Engine, model), key, _aiCancellation.Token);
-            if (!ReferenceEquals(_aiSnapshot, snapshot) || _closingApproved) return;
-            AiResponseBox.Text = response.Text;
-            _proposedReplacement = action == "Propose replacement" ? response.ProposedReplacement : null;
-            AiReplacementBox.Text = _proposedReplacement ?? "No complete, unambiguous replacement was returned.";
-            ApplyAiButton.IsEnabled = CanApplyAi();
-            AiStatusText.Text = "Response received. No edits or commands were applied automatically.";
-        }
-        catch (OperationCanceledException) { AiStatusText.Text = "AI request canceled. No edit applied."; }
-        catch (Exception ex) { AiStatusText.Text = ex.Message; }
-        finally { _aiCancellation.Dispose(); _aiCancellation = null; SendAiButton.IsEnabled = true; CancelAiButton.IsEnabled = false; }
-    }
-
-    private bool CanApplyAi() => _aiSnapshot is { } snapshot && _proposedReplacement is not null && _documents.Values.Contains(snapshot.Document) && !(_runPreparation && ReferenceEquals(snapshot.Document, _preparedDocument)) && string.Equals(snapshot.Engine, SelectedEngine?.Name, StringComparison.Ordinal) && string.Equals(snapshot.Document.Editor.Text, snapshot.FullDocumentText, StringComparison.Ordinal);
-
-    private void ApplyAi_Click(object sender, RoutedEventArgs e)
-    {
-        if (!CanApplyAi()) { ShowInfo("The document changed after the request, or the replacement is incomplete. Preview a fresh selection and request a new suggestion."); ApplyAiButton.IsEnabled = false; return; }
-        var snapshot = _aiSnapshot!;
-        var tab = _documents.First(pair => pair.Value == snapshot.Document).Key;
-        DocumentTabs.SelectedItem = tab;
-        snapshot.Document.Editor.Document.Replace(snapshot.Start, snapshot.Length, _proposedReplacement!);
-        snapshot.Document.Editor.Select(snapshot.Start, _proposedReplacement!.Length);
-        _proposedReplacement = null; ApplyAiButton.IsEnabled = false;
-        AiStatusText.Text = "Replacement applied to the editor. Review and save it; nothing was executed.";
-    }
-
-    private void ClearAiPreview()
-    {
-        _aiCancellation?.Cancel(); _aiSnapshot = null; _proposedReplacement = null;
-        AiContextBox.Clear(); AiResponseBox.Clear(); AiReplacementBox.Clear(); ApplyAiButton.IsEnabled = false;
-        AiScopeText.Text = "Select code in an editor tab, then preview it here.";
-    }
-    private void CancelAi_Click(object sender, RoutedEventArgs e) => _aiCancellation?.Cancel();
-
     private void ReportAiOutput_Click(object sender, RoutedEventArgs e)
     {
         try
@@ -805,10 +737,11 @@ public partial class MainWindow : Window
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O) { e.Handled = true; OpenFile_Click(sender, e); }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S) { e.Handled = true; Save_Click(sender, e); }
         else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.S) { e.Handled = true; SaveAs_Click(sender, e); }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Space && CurrentDocument?.Editor.IsKeyboardFocusWithin == true) { e.Handled = true; CompleteEditor_Click(sender, e); }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.W && DocumentTabs.SelectedItem is TabItem tab) { e.Handled = true; await CloseDocumentAsync(tab); }
     }
 
-    private void About_Click(object sender, RoutedEventArgs e) => MessageBox.Show(this, "CalShell Studio 0.1 alpha\nby CalCloud\n\nNative editor, separate PowerShell 7 and 5.1 sessions, local/GitHub script workspaces and optional AI review.\n\nThis alpha provides syntax highlighting and search. PowerShell Editor Services completion, debugger, remote-session UI and advanced terminal emulation are planned, not implemented. Use the native-terminal button for interactive terminal applications.\n\nScripts run with your Windows permissions. Stopping execution does not roll back completed changes.", "About CalShell Studio", MessageBoxButton.OK, MessageBoxImage.Information);
+    private void About_Click(object sender, RoutedEventArgs e) => MessageBox.Show(this, "CalShell Studio 0.1 alpha\nby CalCloud\n\nNative editor, separate PowerShell 7 and 5.1 sessions, local/GitHub script workspaces and optional AI drafting and review.\n\nUse Ctrl+Space for PowerShell 7 editor suggestions. The native-terminal button opens interactive terminal applications.\n\nScripts run with your Windows permissions. Stopping execution does not roll back completed changes.", "About CalShell Studio", MessageBoxButton.OK, MessageBoxImage.Information);
     private void Exit_Click(object sender, RoutedEventArgs e) => Close();
 
     private async void Window_Closing(object? sender, CancelEventArgs e)
@@ -831,7 +764,7 @@ public partial class MainWindow : Window
             }
             IsEnabled = false;
             foreach (var pair in _documents.ToArray()) if (!await CloseDocumentAsync(pair.Key)) return;
-            _recoveryTimer.Stop(); _aiCancellation?.Cancel();
+            _recoveryTimer.Stop(); ClearAiPreview(); CloseEditorCompletion();
             SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
             await CloseSessionsAsync(); _outputTimer.Stop();
             await _secureStore.SaveRecoveryAsync([]);

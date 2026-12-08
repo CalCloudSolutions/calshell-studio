@@ -23,16 +23,16 @@ The repository contains the Windows application, execution bridge, Git and OpenA
 
 | Area | Initial implementation target | Follow-on work |
 | --- | --- | --- |
-| Editing | Tabs, open/save, line numbers, PowerShell highlighting, F5/F8 | PSES completion, navigation and diagnostics |
+| Editing | Tabs, open/save, PowerShell highlighting and PowerShell 7 suggestions with Ctrl+Space, F5/F8 | PowerShell Editor Services navigation and diagnostics |
 | Engines | Installed PowerShell 7 and OS-provided Windows PowerShell 5.1 | Additional explicitly configured installations; update UI |
 | Sessions | Persistent variables, output streams, prompts, cancellation and restart | Full terminal/ConPTY support and remoting |
 | Workspace | Local folders, bounded explorer, explicit trust, document recovery | Search, favourites, workspace profiles |
 | Git | Status, diff, explicit stage/commit/fetch/pull/push, HTTPS GitHub clone | Repository picker and pull-request integration |
-| Script Assist | Optional OpenAI selected-code assistance and proposed edits | Approved Azure, Copilot SDK and local-model adapters |
+| Script Assist | Optional OpenAI script and command drafting, selected-code explanation and review, and proposed edits | Approved Azure, Copilot SDK and local-model adapters |
 | Appearance | Light, dark, and system themes | Accessibility audit and UI polish |
 | Distribution | Windows build artifacts | Signed installer, verified updater and stable releases |
 
-The [feature status](docs/feature-status.md), [product specification](docs/product-spec.md), and [roadmap](docs/roadmap.md) distinguish this foundation from the complete target product. Advanced debugging and IntelliSense are not represented as working features in this alpha.
+The [feature status](docs/feature-status.md), [product specification](docs/product-spec.md), and [roadmap](docs/roadmap.md) describe the current feature set and the planned language services.
 
 ## Requirements
 

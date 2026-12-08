@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.Json;
 using CalShell.Core.AI;
 using CalShell.Core.Git;
 using CalShell.Core.PowerShell;
@@ -7,6 +8,7 @@ using CalShell.Core.PowerShell;
 try
 {
     OfflineChecks();
+    await ScriptAssistChecksAsync();
     if (args.SequenceEqual(new[] { "--offline" }))
     {
         Console.WriteLine("PASS: Offline Git and AI boundary checks.");
@@ -60,6 +62,38 @@ static void OfflineChecks()
     Assert(OpenAiAssistant.ExtractSingleReplacement("Get-Date") is null, "Unstructured AI prose cannot become a replacement");
 }
 
+static async Task ScriptAssistChecksAsync()
+{
+    using var transport = new ScriptAssistTestTransport();
+    using var assistant = new OpenAiAssistant(transport);
+    var draft = new AiRequest("List the files in a folder", "synthetic-private-editor-text", "PowerShell 7", "synthetic-model",
+        Action: AiAction.DraftScript);
+    var response = await assistant.ExplainAsync(draft, "synthetic-api-key");
+    Assert(response.ProposedReplacement?.Trim() == "Get-ChildItem", "A prompt-only request can return a script draft");
+    using (var outer = JsonDocument.Parse(transport.RequestBody))
+    using (var input = JsonDocument.Parse(outer.RootElement.GetProperty("input").GetString()!))
+    {
+        Assert(input.RootElement.GetProperty("selectedSource").ValueKind == JsonValueKind.Null,
+            "A prompt-only draft never sends editor text");
+        Assert(outer.RootElement.GetProperty("tools").GetArrayLength() == 0 &&
+            !outer.RootElement.GetProperty("store").GetBoolean(), "Script Assist requests neither tools nor response storage");
+    }
+
+    var command = draft with { Action = AiAction.DraftCommand };
+    Assert((await assistant.ExplainAsync(command, "synthetic-api-key")).ProposedReplacement == "Get-ChildItem",
+        "A draft command is ready to copy without a trailing line break");
+    transport.Answer = "```powershell\nGet-ChildItem\nGet-Date\n```";
+    Assert((await assistant.ExplainAsync(command, "synthetic-api-key")).ProposedReplacement is null,
+        "Multi-line output is not offered by the Copy command action");
+
+    var replacement = draft with { Action = AiAction.ReplaceSelection, SelectedText = "Get-Item ." };
+    Assert((await assistant.ExplainAsync(replacement, "synthetic-api-key")).ProposedReplacement is not null,
+        "A valid selected-code replacement is available to review");
+    transport.ResponseStatus = "incomplete";
+    Assert((await assistant.ExplainAsync(replacement, "synthetic-api-key")).ProposedReplacement is null,
+        "An incomplete result cannot be applied or copied as suggested code");
+}
+
 static async Task EngineChecksAsync(string executable)
 {
     var legacy = Path.GetFileName(executable).Equals("powershell.exe", StringComparison.OrdinalIgnoreCase);
@@ -68,6 +102,23 @@ static async Task EngineChecksAsync(string executable)
     Directory.CreateDirectory(folder);
     try
     {
+        if (!legacy)
+        {
+            const string input = "Get-ChildItem -";
+            var completion = await PowerShellCompletion.CompleteAsync(engine, input, input.Length, folder);
+            Assert(completion.Start == input.Length - 1 && completion.Length == 1 &&
+                completion.Items.Any(item => item.Text == "-LiteralPath"), "PowerShell 7 completes parameters with the correct replacement range");
+
+            const string commandPrefix = "Get-ChildI";
+            var command = await PowerShellCompletion.CompleteAsync(engine, commandPrefix, commandPrefix.Length, folder);
+            Assert(command.Items.Any(item => item.Text == "Get-ChildItem"), "PowerShell 7 completes cmdlet names");
+
+            const string unsavedText = "Set-Content -LiteralPath 'completion-must-not-run.txt' -Value 'test'\nGet-ChildItem -Li";
+            var fromEditor = await PowerShellCompletion.CompleteAsync(engine, unsavedText, unsavedText.Length, folder);
+            Assert(fromEditor.Items.Any(item => item.Text == "-LiteralPath") && !File.Exists(Path.Combine(folder, "completion-must-not-run.txt")),
+                "Completion uses the editor buffer without executing its commands");
+        }
+
         await using var session = new PowerShellSession(engine);
         var output = new ConcurrentQueue<SessionOutput>();
         var prompts = new ConcurrentQueue<PromptRequest>();
@@ -201,4 +252,22 @@ static void Assert(bool condition, string name)
 {
     if (!condition) throw new InvalidOperationException("Assertion failed: " + name);
     Console.WriteLine("PASS: " + name);
+}
+
+sealed class ScriptAssistTestTransport : HttpMessageHandler
+{
+    public string RequestBody { get; private set; } = "";
+    public string Answer { get; set; } = "```powershell\nGet-ChildItem\n```";
+    public string ResponseStatus { get; set; } = "completed";
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        RequestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+        var body = JsonSerializer.Serialize(new
+        {
+            status = ResponseStatus,
+            output = new[] { new { type = "message", content = new[] { new { type = "output_text", text = Answer } } } }
+        });
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) };
+    }
 }

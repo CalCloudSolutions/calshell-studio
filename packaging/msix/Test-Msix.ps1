@@ -88,7 +88,7 @@ foreach ($logo in @($manifest.Package.Properties.Logo,
     Assert-Package (Test-Path -LiteralPath (Join-Path $assetRoot $logo) -PathType Leaf) ('Manifest asset missing: ' + $logo)
 }
 if ($PackageDirectory) {
-    foreach ($file in @('CalShell.exe','CalShell.Core.dll','Runtime\CalShell.Bridge.ps1','Runtime\BridgeHost.cs.txt',
+    foreach ($file in @('CalShell.exe','CalShell.Core.dll','Runtime\CalShell.Bridge.ps1','Runtime\BridgeHost.cs.txt','Runtime\CalShell.Completion.ps1',
         'coreclr.dll','clrjit.dll','hostfxr.dll','hostpolicy.dll','System.Private.CoreLib.dll','PresentationFramework.dll',
         'THIRD-PARTY-NOTICES.md','LICENSING.md','RuntimeNotices\NETCore-LICENSE.txt','RuntimeNotices\NETCore-THIRD-PARTY-NOTICES.txt',
         'RuntimeNotices\WindowsDesktop-LICENSE.txt')) {

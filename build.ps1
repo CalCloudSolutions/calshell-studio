@@ -61,7 +61,7 @@ try {
     Invoke-DotNetChecked -Arguments @('publish', 'src/CalShell.App/CalShell.App.csproj', '-c', $Configuration,
         '-r', 'win-x64', '--self-contained', 'false', '-p:PublishTrimmed=false', '-o', $packageDirectory)
 
-    foreach ($required in @('CalShell.exe', 'Runtime\CalShell.Bridge.ps1', 'Runtime\BridgeHost.cs.txt')) {
+    foreach ($required in @('CalShell.exe', 'Runtime\CalShell.Bridge.ps1', 'Runtime\BridgeHost.cs.txt', 'Runtime\CalShell.Completion.ps1')) {
         if (-not (Test-Path -LiteralPath (Join-Path $packageDirectory $required) -PathType Leaf)) {
             throw ('Published package is incomplete: {0}' -f $required)
         }
