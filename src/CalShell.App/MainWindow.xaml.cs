@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private readonly GitService _git = new();
     private readonly OpenAiAssistant _assistant = new();
     private readonly Dictionary<TabItem, ScriptDocument> _documents = new();
+    private readonly HashSet<string> _openingDocuments = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PowerShellSession> _sessions = new();
     private readonly Dictionary<string, StringBuilder> _consoleBuffers = new();
     private readonly SemaphoreSlim _sessionGate = new(1, 1);
@@ -63,7 +64,6 @@ public partial class MainWindow : Window
     {
         public string Display => $"{Entry.IndexStatus}{Entry.WorkTreeStatus}  {Entry.Path}";
     }
-    private sealed record ExplorerNode(string Path, bool IsDirectory);
 
     public MainWindow()
     {
@@ -123,7 +123,10 @@ public partial class MainWindow : Window
     private void AddDocument(ScriptDocument document)
     {
         ApplyEditorTheme(document);
-        SearchPanel.Install(document.Editor);
+        var search = SearchPanel.Install(document.Editor);
+        search.SetResourceReference(BackgroundProperty, "ChromeBackground");
+        search.SetResourceReference(ForegroundProperty, "AppForeground");
+        search.SetResourceReference(SearchPanel.MarkerBrushProperty, "SelectionBrush");
         var tab = new TabItem { Content = document.Editor, Tag = document };
         var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
         var close = new Button { Content = "×", FontSize = 15, Padding = new Thickness(5, 0, 5, 0), MinHeight = 22, Margin = new Thickness(7, 0, 0, 0), ToolTip = "Close script" };
@@ -157,7 +160,8 @@ public partial class MainWindow : Window
         document.Editor.SetResourceReference(Control.ForegroundProperty, "AppForeground");
         document.Editor.LineNumbersForeground = (Brush)FindResource("MutedForeground");
         document.Editor.TextArea.SelectionBrush = (Brush)FindResource("SelectionBrush");
-        document.Editor.SyntaxHighlighting = ThemeManager.CreatePowerShellHighlighting();
+        document.Editor.TextArea.SelectionForeground = (Brush)FindResource("AppForeground");
+        document.Editor.SyntaxHighlighting = document.IsPowerShell ? ThemeManager.CreatePowerShellHighlighting() : null;
         document.Editor.FontSize = _settings.EditorFontSize;
     }
 
@@ -165,6 +169,7 @@ public partial class MainWindow : Window
     {
         if (!ReferenceEquals(e.Source, DocumentTabs)) return;
         RefreshDocumentStatus();
+        RevealExplorerPath(CurrentDocument?.FilePath);
     }
 
     private void RefreshDocumentStatus()
@@ -177,29 +182,36 @@ public partial class MainWindow : Window
 
     private void New_Click(object sender, RoutedEventArgs e)
     {
-        if (_documents.Count >= 40) { ShowInfo("This alpha supports up to 40 open documents."); return; }
+        if (_documents.Count + _openingDocuments.Count >= 40) { ShowInfo("This alpha supports up to 40 open documents."); return; }
         AddDocument(ScriptDocument.New(++_untitledSequence));
     }
 
     private async void OpenFile_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Title = "Open PowerShell script", Filter = "PowerShell files|*.ps1;*.psm1;*.psd1|All files|*.*", Multiselect = false };
+        var dialog = new OpenFileDialog { Title = "Open a script or text file", Filter = "PowerShell files|*.ps1;*.psm1;*.psd1;*.ps1xml|All files|*.*", Multiselect = false };
         if (dialog.ShowDialog(this) == true) await OpenDocumentAsync(dialog.FileName);
     }
 
     private async Task OpenDocumentAsync(string path)
     {
+        string? pendingPath = null;
         try
         {
-            var existing = _documents.FirstOrDefault(pair => string.Equals(pair.Value.FilePath, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
+            var fullPath = Path.GetFullPath(path);
+            var existing = _documents.FirstOrDefault(pair => string.Equals(pair.Value.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
             if (existing.Key is not null) { DocumentTabs.SelectedItem = existing.Key; return; }
-            if (_documents.Count >= 40) { ShowInfo("Close a document before opening another. This alpha supports 40 tabs."); return; }
-            var doc = await ScriptDocument.OpenAsync(path);
+            if (_openingDocuments.Contains(fullPath)) return;
+            if (_documents.Count + _openingDocuments.Count >= 40) { ShowInfo("Close a document before opening another. This alpha supports 40 tabs."); return; }
+            _openingDocuments.Add(fullPath);
+            pendingPath = fullPath;
+            var doc = await ScriptDocument.OpenAsync(fullPath);
+            if (_closingInProgress || _closingApproved) return;
             AddDocument(doc);
-            if (_workspace is null) await SetWorkspaceAsync(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            if (_workspace is null) await SetWorkspaceAsync(Path.GetDirectoryName(fullPath)!);
             StatusText.Text = "Opened " + doc.DisplayName;
         }
-        catch (Exception ex) { ShowError("Open script", ex); }
+        catch (Exception ex) { ShowError("Open file", ex); }
+        finally { if (pendingPath is not null) _openingDocuments.Remove(pendingPath); }
     }
 
     private async void Save_Click(object sender, RoutedEventArgs e) { if (!_runPreparation && CurrentDocument is { } doc) await SaveDocumentAsync(doc); }
@@ -226,11 +238,12 @@ public partial class MainWindow : Window
     {
         try
         {
+            var priorPath = doc.FilePath;
             var path = doc.FilePath;
             if (saveAs || path is null)
             {
                 var dialog = new SaveFileDialog { Title = "Save PowerShell script", FileName = doc.DisplayName, Filter = "PowerShell script|*.ps1|PowerShell module|*.psm1|PowerShell data|*.psd1|All files|*.*", DefaultExt = ".ps1", AddExtension = true, OverwritePrompt = true };
-                if (_workspace is not null) dialog.InitialDirectory = _workspace;
+                if (SelectedExplorerFolder is { } folder) dialog.InitialDirectory = folder;
                 if (dialog.ShowDialog(this) != true) return false;
                 path = dialog.FileName;
             }
@@ -241,6 +254,12 @@ public partial class MainWindow : Window
             await SaveRecoveryAsync();
             StatusText.Text = "Saved " + doc.DisplayName + " · " + doc.EncodingLabel;
             if (_workspace is null) await SetWorkspaceAsync(Path.GetDirectoryName(path)!, true);
+            else if (!string.Equals(priorPath, doc.FilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyEditorTheme(doc);
+                RefreshWorkspaceExplorer();
+                RevealExplorerPath(doc.FilePath);
+            }
             return true;
         }
         catch (EncoderFallbackException) { ShowInfo("The existing file encoding cannot represent one or more new characters. The original file was preserved. Copy the content into a new UTF-8 script to save those characters."); return false; }
@@ -280,61 +299,17 @@ public partial class MainWindow : Window
             if (_sessions.Count > 0 && MessageBox.Show(this, "Changing workspace closes the current PowerShell sessions, including their variables, modules and sign-ins. Continue?", "Change workspace", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
             await CloseSessionsAsync();
             _workspace = full; _workspaceTrusted = false;
-            ExplorerHint.Text = full;
             WorkspaceText.Text = "Untrusted workspace: " + full;
             TrustButton.Content = "Trust workspace"; TrustButton.IsEnabled = true;
             GitRepositoryText.Text = "Refresh to inspect this repository after trusting the workspace.";
             _diffGeneration++; GitChangesList.ItemsSource = null; GitDiffBox.Clear(); GitOutputBox.Clear();
             ClearAiPreview();
-            ExplorerTree.Items.Clear();
-            var root = CreateExplorerNode(full, true);
-            root.Header = new DirectoryInfo(full).Name;
-            ExplorerTree.Items.Add(root); root.IsExpanded = true;
+            RefreshWorkspaceExplorer(preserveState: false);
+            RevealExplorerPath(CurrentDocument?.FilePath);
             RefreshSessionStatus();
             return true;
         }
         catch (Exception ex) { ShowError("Open workspace", ex); return false; }
-    }
-
-    private TreeViewItem CreateExplorerNode(string path, bool directory)
-    {
-        var item = new TreeViewItem { Header = Path.GetFileName(path), Tag = new ExplorerNode(path, directory), ToolTip = path };
-        if (directory)
-        {
-            item.Items.Add(new TreeViewItem { Header = "Loading...", IsEnabled = false });
-            item.Expanded += Explorer_Expanded;
-        }
-        return item;
-    }
-
-    private void Explorer_Expanded(object sender, RoutedEventArgs e)
-    {
-        if (sender is not TreeViewItem item || !ReferenceEquals(e.OriginalSource, item) || item.Tag is not ExplorerNode node || !node.IsDirectory) return;
-        item.Expanded -= Explorer_Expanded;
-        item.Items.Clear();
-        try
-        {
-            var entries = Directory.EnumerateFileSystemEntries(node.Path).Take(1001).ToArray();
-            foreach (var path in entries.Take(1000).OrderBy(p => !Directory.Exists(p)).ThenBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
-            {
-                var attributes = File.GetAttributes(path);
-                if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
-                var directory = (attributes & FileAttributes.Directory) != 0;
-                if (directory && Path.GetFileName(path) is ".git" or ".vs" or "bin" or "obj") continue;
-                if (!directory && !new[] { ".ps1", ".psm1", ".psd1" }.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)) continue;
-                item.Items.Add(CreateExplorerNode(path, directory));
-            }
-            if (entries.Length > 1000) item.Items.Add(new TreeViewItem { Header = "Folder limited to 1,000 entries", IsEnabled = false });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            item.Items.Add(new TreeViewItem { Header = "Folder unavailable", ToolTip = ex.Message, IsEnabled = false });
-        }
-    }
-
-    private async void Explorer_DoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (ExplorerTree.SelectedItem is TreeViewItem { Tag: ExplorerNode { IsDirectory: false } node }) await OpenDocumentAsync(node.Path);
     }
 
     private bool EnsureTrusted()

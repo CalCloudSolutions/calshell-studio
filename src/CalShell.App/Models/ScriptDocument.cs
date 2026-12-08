@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
@@ -8,7 +9,7 @@ namespace CalShell.App.Models;
 
 internal sealed record RecoveryEntry(string DisplayName, string? FilePath, string Text, int CodePage, bool HasBom, string? OriginalHash);
 
-internal sealed class ScriptDocument
+internal sealed class ScriptDocument : INotifyPropertyChanged
 {
     public const int MaximumFileBytes = 5 * 1024 * 1024;
     private string _savedText;
@@ -20,7 +21,9 @@ internal sealed class ScriptDocument
     public bool HasBom { get; private set; }
     public string? OriginalHash { get; private set; }
     public bool IsDirty => _forceDirty || !string.Equals(Editor.Text, _savedText, StringComparison.Ordinal);
+    public bool IsPowerShell => FilePath is null || IsPowerShellPath(FilePath);
     public string EncodingLabel => Encoding.WebName.ToUpperInvariant() + (HasBom ? " BOM" : "");
+    public event PropertyChangedEventHandler? PropertyChanged;
 
     private ScriptDocument(string name, string? path, string text, Encoding encoding, bool hasBom, string? originalHash, bool recovered = false)
     {
@@ -31,7 +34,10 @@ internal sealed class ScriptDocument
         Editor.Options.IndentationSize = 4;
         Editor.Options.EnableHyperlinks = false;
         Editor.Options.EnableEmailHyperlinks = false;
+        Editor.TextChanged += (_, _) => PropertyChanged?.Invoke(this, new(nameof(IsDirty)));
     }
+
+    public static bool IsPowerShellPath(string path) => Path.GetExtension(path).ToLowerInvariant() is ".ps1" or ".psm1" or ".psd1" or ".ps1xml";
 
     public static ScriptDocument New(int sequence) => new($"Untitled-{sequence}.ps1", null, "", new UTF8Encoding(true, true), true, null);
 
@@ -81,6 +87,9 @@ internal sealed class ScriptDocument
         finally { if (File.Exists(temp)) File.Delete(temp); }
         FilePath = full; DisplayName = Path.GetFileName(full); _savedText = text; _forceDirty = false;
         OriginalHash = Convert.ToHexString(SHA256.HashData(bytes));
+        PropertyChanged?.Invoke(this, new(nameof(FilePath)));
+        PropertyChanged?.Invoke(this, new(nameof(DisplayName)));
+        PropertyChanged?.Invoke(this, new(nameof(IsDirty)));
     }
 
     private static byte[] GetPreamble(int codePage) => codePage switch

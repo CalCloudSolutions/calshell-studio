@@ -12,6 +12,7 @@ internal sealed class TextEntryWindow : Window
 
     public TextEntryWindow(string title, string message, bool secret = false, string initialValue = "", string acceptLabel = "Continue")
     {
+        SetResourceReference(StyleProperty, typeof(Window));
         Title = title; Width = 520; MinWidth = 360; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false; _secret = secret;
         var panel = new StackPanel { Margin = new Thickness(20) };
