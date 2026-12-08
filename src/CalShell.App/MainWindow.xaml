@@ -65,7 +65,7 @@
           </StackPanel></ScrollViewer></TabItem>
           <TabItem x:Name="AiTab" Header="Script Assist"><ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="12">
             <TextBlock Text="Script Assist" FontSize="16" FontWeight="SemiBold" />
-            <TextBlock Text="Optional OpenAI API. Usage is billed by the provider. Only the previewed selection, your prompt and engine label are sent." FontSize="12" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" Margin="0,7" />
+            <TextBlock Text="Script Assist is optional and uses live generative AI from OpenAI. Requests include the previewed code, your instruction, the engine label and the selected model. Review generated output before use. OpenAI bills API usage to your account." FontSize="12" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" Margin="0,7" />
             <TextBlock Text="API key" Style="{StaticResource LabelText}" /><PasswordBox x:Name="ApiKeyBox" />
             <WrapPanel><Button Content="Save key on this PC" Click="SaveApiKey_Click" /><Button Content="Forget key" Click="ForgetApiKey_Click" /></WrapPanel>
             <TextBlock x:Name="KeyStatusText" Text="Keys are protected for your Windows user with DPAPI." FontSize="11" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" />
@@ -77,7 +77,9 @@
             <TextBox x:Name="AiContextBox" IsReadOnly="True" Height="120" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="11" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
             <WrapPanel><Button x:Name="SendAiButton" Content="Send preview to OpenAI" Style="{StaticResource PrimaryButton}" Click="SendAi_Click" /><Button x:Name="CancelAiButton" Content="Cancel" Click="CancelAi_Click" IsEnabled="False" /></WrapPanel>
             <TextBlock x:Name="AiStatusText" Text="No request sent." FontSize="11" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" Margin="2,5" />
-            <TextBlock Text="Response" Style="{StaticResource LabelText}" /><TextBox x:Name="AiResponseBox" IsReadOnly="True" MinHeight="110" MaxHeight="260" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" />
+            <TextBlock Text="AI-generated response" Style="{StaticResource LabelText}" /><TextBox x:Name="AiResponseBox" IsReadOnly="True" MinHeight="110" MaxHeight="260" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" />
+            <Button Content="Report inappropriate output" Click="ReportAiOutput_Click" HorizontalAlignment="Left" />
+            <TextBlock Text="Opens the CalCloud.me contact form. Describe the issue and remove sensitive details from any excerpt you include." FontSize="11" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" Margin="2,4" />
             <TextBlock Text="Proposed replacement · review before applying" Style="{StaticResource LabelText}" TextWrapping="Wrap" /><TextBox x:Name="AiReplacementBox" IsReadOnly="True" Height="130" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="11" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
             <Button x:Name="ApplyAiButton" Content="Apply replacement to editor" Click="ApplyAi_Click" IsEnabled="False" HorizontalAlignment="Left" />
             <TextBlock Text="Applying edits never runs the script. A stale editor snapshot blocks the edit. AI output still needs your technical review." FontSize="11" Foreground="{DynamicResource MutedForeground}" TextWrapping="Wrap" Margin="2,8" />

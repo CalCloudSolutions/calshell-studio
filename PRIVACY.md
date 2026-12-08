@@ -28,6 +28,8 @@ Share only the code and context needed for your request. Avoid sending personal 
 
 You can use the editor and PowerShell features without making a Script Assist request. You decide what text to send each time. For information already sent to GitHub or OpenAI, use the appropriate service’s privacy and account controls.
 
+To report inappropriate Script Assist output, choose **Report inappropriate output** in the app or open the [CalCloud.me contact form](https://calcloud.me/contact). The button opens the form in your browser without attaching your prompt, source code, response, or API key. CalCloud Solutions receives the information you choose to submit and uses it to review and respond to your report. Describe the issue and share only a redacted excerpt if needed.
+
 ## Privacy requests
 
 For questions about this policy or to request access to, correction of, or deletion of personal information held by CalCloud Solutions in connection with CalShell Studio, contact us through [CalCloud.me](https://CalCloud.me). Please leave API keys, scripts and other sensitive information out of your initial message.

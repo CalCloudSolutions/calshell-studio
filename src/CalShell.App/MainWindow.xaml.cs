@@ -22,6 +22,8 @@ namespace CalShell.App;
 
 public partial class MainWindow : Window
 {
+    private const string ScriptAssistReportUrl = "https://calcloud.me/contact";
+
     private readonly LocalSettings _settings = LocalSettings.Load();
     private readonly SecureLocalStore _secureStore = new();
     private readonly GitService _git = new();
@@ -766,6 +768,18 @@ public partial class MainWindow : Window
         AiScopeText.Text = "Select code in an editor tab, then preview it here.";
     }
     private void CancelAi_Click(object sender, RoutedEventArgs e) => _aiCancellation?.Cancel();
+
+    private void ReportAiOutput_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            using var browser = Process.Start(new ProcessStartInfo(ScriptAssistReportUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            ShowInfo($"Open {ScriptAssistReportUrl} in your browser to report the output.");
+        }
+    }
 
     private async void SaveApiKey_Click(object sender, RoutedEventArgs e)
     {
