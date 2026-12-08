@@ -87,11 +87,14 @@ public partial class MainWindow : Window
             }
             catch { KeyStatusText.Text = "The saved key could not be decrypted. Enter and save it again."; }
 
-            var engines = await EngineDiscovery.DiscoverAsync();
-            EngineBox.ItemsSource = engines;
-            EngineBox.SelectedItem = engines.FirstOrDefault(engine => !engine.IsLegacy);
             RestoreDrafts();
             if (_documents.Count == 0) AddDocument(ScriptDocument.New(++_untitledSequence));
+            RefreshWindowTitle();
+            StatusText.Text = "Finding installed PowerShell engines…";
+            var engines = await Task.Run(() => EngineDiscovery.DiscoverAsync());
+            if (_closingApproved) return;
+            EngineBox.ItemsSource = engines;
+            EngineBox.SelectedItem = engines.FirstOrDefault(engine => !engine.IsLegacy);
             _ready = true;
             SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
             RefreshSessionStatus();
@@ -134,14 +137,23 @@ public partial class MainWindow : Window
         _documents.Add(tab, document);
         DocumentTabs.Items.Add(tab);
         DocumentTabs.SelectedItem = tab;
+        document.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(ScriptDocument.IsDirty) or nameof(ScriptDocument.DisplayName))
+            {
+                RefreshDocumentHeader(tab, document);
+                if (ReferenceEquals(CurrentDocument, document)) RefreshWindowTitle();
+            }
+        };
         document.Editor.TextChanged += (_, _) =>
         {
-            RefreshDocumentHeader(tab, document);
             ScheduleRecovery();
-            RefreshDocumentStatus();
             if (_aiPreview?.Selection?.Document == document) RefreshAiActions();
         };
-        document.Editor.TextArea.Caret.PositionChanged += (_, _) => RefreshDocumentStatus();
+        document.Editor.TextArea.Caret.PositionChanged += (_, _) =>
+        {
+            if (ReferenceEquals(CurrentDocument, document)) RefreshDocumentStatus();
+        };
         RefreshDocumentHeader(tab, document);
         document.Editor.Focus();
     }
@@ -168,6 +180,7 @@ public partial class MainWindow : Window
         if (!ReferenceEquals(e.Source, DocumentTabs)) return;
         CloseEditorCompletion();
         RefreshDocumentStatus();
+        RefreshWindowTitle();
         RevealExplorerPath(CurrentDocument?.FilePath);
     }
 
@@ -176,6 +189,11 @@ public partial class MainWindow : Window
         if (DocumentStatusText is null) return;
         var doc = CurrentDocument;
         DocumentStatusText.Text = doc is null ? "" : $"{doc.EncodingLabel} · Ln {doc.Editor.TextArea.Caret.Line}, Col {doc.Editor.TextArea.Caret.Column}";
+    }
+
+    private void RefreshWindowTitle()
+    {
+        var doc = CurrentDocument;
         Title = (doc is null ? "CalShell Studio" : $"{doc.DisplayName}{(doc.IsDirty ? " *" : "")} - CalShell Studio") + (_isElevated ? " [Administrator]" : "");
     }
 
@@ -248,8 +266,6 @@ public partial class MainWindow : Window
             }
             if (await doc.ChangedOnDiskAsync(path) && MessageBox.Show(this, "This file changed or was removed outside CalShell. Overwrite the on-disk file with the editor content?", "External file change", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
             await doc.SaveAsync(path);
-            var tab = _documents.First(pair => pair.Value == doc).Key;
-            RefreshDocumentHeader(tab, doc); RefreshDocumentStatus();
             await SaveRecoveryAsync();
             StatusText.Text = "Saved " + doc.DisplayName + " · " + doc.EncodingLabel;
             if (_workspace is null) await SetWorkspaceAsync(Path.GetDirectoryName(path)!, true);
@@ -462,8 +478,8 @@ public partial class MainWindow : Window
 
     private void Engine_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (ConsoleOutputBox is null) return;
-        CloseEditorCompletion();
+        if (ConsoleOutputBox is null || !ReferenceEquals(e.Source, EngineBox)) return;
+        SelectCompletionEngine(SelectedEngine);
         if (_aiPreview is not null && !string.Equals(_aiPreview.Request.Engine, SelectedEngine?.Name, StringComparison.Ordinal)) ClearAiPreview();
         ConsoleOutputBox.Text = SelectedEngine is { } engine && _consoleBuffers.TryGetValue(engine.Id, out var buffer) ? buffer.ToString() : "";
         RefreshSessionStatus();
@@ -764,7 +780,7 @@ public partial class MainWindow : Window
             }
             IsEnabled = false;
             foreach (var pair in _documents.ToArray()) if (!await CloseDocumentAsync(pair.Key)) return;
-            _recoveryTimer.Stop(); ClearAiPreview(); CloseEditorCompletion();
+            _recoveryTimer.Stop(); ClearAiPreview(); SelectCompletionEngine(null);
             SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
             await CloseSessionsAsync(); _outputTimer.Stop();
             await _secureStore.SaveRecoveryAsync([]);

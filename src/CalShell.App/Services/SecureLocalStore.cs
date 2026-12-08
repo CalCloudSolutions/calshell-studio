@@ -41,15 +41,18 @@ internal sealed class SecureLocalStore
 
     public async Task SaveRecoveryAsync(IReadOnlyList<RecoveryEntry> entries)
     {
-        await _gate.WaitAsync();
+        await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (entries.Count == 0)
+            await Task.Run(async () =>
             {
-                if (File.Exists(RecoveryPath)) File.Delete(RecoveryPath);
-                return;
-            }
-            await WriteProtectedAsync(RecoveryPath, JsonSerializer.SerializeToUtf8Bytes(entries));
+                if (entries.Count == 0)
+                {
+                    if (File.Exists(RecoveryPath)) File.Delete(RecoveryPath);
+                    return;
+                }
+                await WriteProtectedAsync(RecoveryPath, JsonSerializer.SerializeToUtf8Bytes(entries)).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
     }

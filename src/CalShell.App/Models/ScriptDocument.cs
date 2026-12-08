@@ -20,7 +20,7 @@ internal sealed class ScriptDocument : INotifyPropertyChanged
     public Encoding Encoding { get; private set; }
     public bool HasBom { get; private set; }
     public string? OriginalHash { get; private set; }
-    public bool IsDirty => _forceDirty || !string.Equals(Editor.Text, _savedText, StringComparison.Ordinal);
+    public bool IsDirty { get; private set; }
     public bool IsPowerShell => FilePath is null || IsPowerShellPath(FilePath);
     public string EncodingLabel => Encoding.WebName.ToUpperInvariant() + (HasBom ? " BOM" : "");
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -28,13 +28,13 @@ internal sealed class ScriptDocument : INotifyPropertyChanged
     private ScriptDocument(string name, string? path, string text, Encoding encoding, bool hasBom, string? originalHash, bool recovered = false)
     {
         DisplayName = name; FilePath = path; Encoding = encoding; HasBom = hasBom; OriginalHash = originalHash;
-        _savedText = text; _forceDirty = recovered;
+        _savedText = text; _forceDirty = recovered; IsDirty = recovered;
         Editor = new TextEditor { ShowLineNumbers = true, FontFamily = new System.Windows.Media.FontFamily("Cascadia Code, Consolas"), FontSize = 14, Text = text, HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto };
         Editor.Options.ConvertTabsToSpaces = true;
         Editor.Options.IndentationSize = 4;
         Editor.Options.EnableHyperlinks = false;
         Editor.Options.EnableEmailHyperlinks = false;
-        Editor.TextChanged += (_, _) => PropertyChanged?.Invoke(this, new(nameof(IsDirty)));
+        Editor.TextChanged += (_, _) => RefreshDirtyState();
     }
 
     public static bool IsPowerShellPath(string path) => Path.GetExtension(path).ToLowerInvariant() is ".ps1" or ".psm1" or ".psd1" or ".ps1xml";
@@ -89,6 +89,15 @@ internal sealed class ScriptDocument : INotifyPropertyChanged
         OriginalHash = Convert.ToHexString(SHA256.HashData(bytes));
         PropertyChanged?.Invoke(this, new(nameof(FilePath)));
         PropertyChanged?.Invoke(this, new(nameof(DisplayName)));
+        RefreshDirtyState();
+    }
+
+    private void RefreshDirtyState()
+    {
+        var dirty = _forceDirty || Editor.Document.TextLength != _savedText.Length
+            || !string.Equals(Editor.Text, _savedText, StringComparison.Ordinal);
+        if (dirty == IsDirty) return;
+        IsDirty = dirty;
         PropertyChanged?.Invoke(this, new(nameof(IsDirty)));
     }
 

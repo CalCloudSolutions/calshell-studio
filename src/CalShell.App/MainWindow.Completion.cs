@@ -14,6 +14,23 @@ public partial class MainWindow
 {
     private CancellationTokenSource? _completionRequest;
     private CompletionWindow? _completionWindow;
+    private PowerShellCompletion? _completionWorker;
+
+    private async void SelectCompletionEngine(PowerShellEngine? engine)
+    {
+        CloseEditorCompletion();
+        _completionWorker?.Dispose();
+        _completionWorker = null;
+        if (engine is null || engine.IsLegacy) return;
+
+        var worker = new PowerShellCompletion(engine);
+        _completionWorker = worker;
+        try { await worker.WarmUpAsync(); }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or IOException or System.ComponentModel.Win32Exception)
+        {
+            // A later completion request can retry startup and show any error to the user.
+        }
+    }
 
     private void AttachEditorCompletion(ScriptDocument document)
     {
@@ -47,8 +64,9 @@ public partial class MainWindow
     private async Task RequestEditorCompletionAsync(ScriptDocument document, bool manuallyRequested)
     {
         var engine = SelectedEngine;
+        var worker = _completionWorker;
         var editor = document.Editor;
-        if (engine is null || engine.IsLegacy || !document.IsPowerShell || editor.IsReadOnly || _closingInProgress)
+        if (engine is null || worker is null || !document.IsPowerShell || editor.IsReadOnly || _closingInProgress)
         {
             if (manuallyRequested) StatusText.Text = "Select PowerShell 7 and open an editable PowerShell script to get suggestions.";
             return;
@@ -60,9 +78,8 @@ public partial class MainWindow
         }
 
         CloseEditorCompletion();
-        var text = editor.Text;
         var offset = editor.CaretOffset;
-        var folder = _workspaceTrusted && _workspace is { } workspace && Directory.Exists(workspace)
+        var folder = _workspaceTrusted && _workspace is { } workspace
             ? workspace : Path.GetDirectoryName(engine.ExecutablePath)!;
         using var request = new CancellationTokenSource();
         _completionRequest = request;
@@ -70,9 +87,10 @@ public partial class MainWindow
         try
         {
             if (!manuallyRequested) await Task.Delay(200, request.Token);
-            var result = await PowerShellCompletion.CompleteAsync(engine, text, offset, folder, request.Token);
-            if (request.IsCancellationRequested || !ReferenceEquals(CurrentDocument, document) || SelectedEngine?.Id != engine.Id
-                || !editor.IsKeyboardFocusWithin || editor.IsReadOnly || editor.CaretOffset != offset || editor.Text != text) return;
+            request.Token.ThrowIfCancellationRequested();
+            var result = await worker.CompleteAsync(editor.Text, offset, folder, request.Token);
+            if (request.IsCancellationRequested || !ReferenceEquals(CurrentDocument, document) || !ReferenceEquals(_completionWorker, worker)
+                || !editor.IsKeyboardFocusWithin || editor.IsReadOnly || editor.CaretOffset != offset) return;
             if (result.Items.Length == 0)
             {
                 if (manuallyRequested) StatusText.Text = "PowerShell returned no suggestions at the caret.";

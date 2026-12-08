@@ -104,19 +104,39 @@ static async Task EngineChecksAsync(string executable)
     {
         if (!legacy)
         {
+            using var worker = new PowerShellCompletion(engine);
+            await worker.WarmUpAsync();
             const string input = "Get-ChildItem -";
-            var completion = await PowerShellCompletion.CompleteAsync(engine, input, input.Length, folder);
+            var completion = await worker.CompleteAsync(input, input.Length, folder);
             Assert(completion.Start == input.Length - 1 && completion.Length == 1 &&
                 completion.Items.Any(item => item.Text == "-LiteralPath"), "PowerShell 7 completes parameters with the correct replacement range");
 
             const string commandPrefix = "Get-ChildI";
-            var command = await PowerShellCompletion.CompleteAsync(engine, commandPrefix, commandPrefix.Length, folder);
+            var command = await worker.CompleteAsync(commandPrefix, commandPrefix.Length, folder);
             Assert(command.Items.Any(item => item.Text == "Get-ChildItem"), "PowerShell 7 completes cmdlet names");
 
             const string unsavedText = "Set-Content -LiteralPath 'completion-must-not-run.txt' -Value 'test'\nGet-ChildItem -Li";
-            var fromEditor = await PowerShellCompletion.CompleteAsync(engine, unsavedText, unsavedText.Length, folder);
+            var fromEditor = await worker.CompleteAsync(unsavedText, unsavedText.Length, folder);
             Assert(fromEditor.Items.Any(item => item.Text == "-LiteralPath") && !File.Exists(Path.Combine(folder, "completion-must-not-run.txt")),
                 "Completion uses the editor buffer without executing its commands");
+
+            var otherFolder = Directory.CreateDirectory(Path.Combine(folder, "other")).FullName;
+            await File.WriteAllTextAsync(Path.Combine(folder, "cal-completion-fixture.txt"), "");
+            const string relativePath = "Get-Item -LiteralPath ./cal-completion-";
+            var inWorkspace = await worker.CompleteAsync(relativePath, relativePath.Length, folder);
+            var inOtherFolder = await worker.CompleteAsync(relativePath, relativePath.Length, otherFolder);
+            Assert(inWorkspace.Items.Any(item => item.Label == "cal-completion-fixture.txt")
+                && inOtherFolder.Items.All(item => item.Label != "cal-completion-fixture.txt"),
+                "Reused completion resolves relative paths in the current workspace");
+
+            using var canceled = new CancellationTokenSource();
+            var stale = worker.CompleteAsync(input, input.Length, folder, canceled.Token);
+            canceled.Cancel();
+            try { await stale; }
+            catch (OperationCanceledException) when (canceled.IsCancellationRequested) { }
+            var afterCancellation = await worker.CompleteAsync(commandPrefix, commandPrefix.Length, folder);
+            Assert(afterCancellation.Items.Any(item => item.Text == "Get-ChildItem"),
+                "A stale completion request does not interfere with the next response");
         }
 
         await using var session = new PowerShellSession(engine);

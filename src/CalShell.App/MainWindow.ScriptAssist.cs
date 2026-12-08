@@ -117,6 +117,7 @@ public partial class MainWindow
         _aiPreview is { Request.Action: AiAction.ReplaceSelection, Selection: { } selection } &&
         _suggestedCode is not null && !selection.Document.Editor.IsReadOnly &&
         _documents.ContainsValue(selection.Document) &&
+        selection.Document.Editor.Document.TextLength == selection.DocumentText.Length &&
         string.Equals(selection.Document.Editor.Text, selection.DocumentText, StringComparison.Ordinal);
 
     private void RefreshAiActions()

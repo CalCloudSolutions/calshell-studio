@@ -6,7 +6,7 @@
          IgnorableNamespaces="uap uap10 rescap">
   <Identity Name="CalCloud.CalShellStudio"
             Publisher="CN=D6A21D45-BC53-46D8-83C4-65FAA5376E28"
-            Version="1.0.2.0" ProcessorArchitecture="x64" />
+            Version="1.0.3.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>CalShell Studio</DisplayName>
     <PublisherDisplayName>Cal Cloud</PublisherDisplayName>
