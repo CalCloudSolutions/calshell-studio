@@ -46,6 +46,8 @@
         <Button Content="Native terminal" Click="Terminal_Click" />
         <Button Content="Git" Click="ShowGit_Click" />
         <Button Content="Script Assist" Click="ShowAi_Click" />
+        <Button x:Name="AdministratorButton" Content="Open as administrator" Click="Administrator_Click"
+                ToolTip="Open a separate CalShell window with administrator permissions." />
       </WrapPanel>
     </Border>
     <Border Grid.Row="3" Background="{DynamicResource WarningBackground}" Padding="12,5" BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,0,0,1">

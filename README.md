@@ -51,6 +51,12 @@ Choose **View > Theme** or use the **Appearance** selector. **Terminal Green** p
 
 To connect Script Assist, open the panel and follow **Connect OpenAI**. Create an [OpenAI project API key](https://platform.openai.com/api-keys), check your [API billing](https://platform.openai.com/settings/organization/billing/overview), and enter a [Responses API model ID](https://platform.openai.com/docs/models) available to your project. Paste the key into the masked **API key** field. Choose **Draft command**, describe a task, select **Preview request**, then use **Send preview to OpenAI** when ready.
 
+## Administrator scripts
+
+In the portable edition or the administrator VM test package, choose **Open as administrator** and respond to the Windows UAC prompt. The new window displays **Administrator** in its title and status bar. It starts with a separate PowerShell session. Open the script and explicitly trust its workspace in that window before running it. Use **Close administrator window** to return to the original standard session.
+
+The Store candidate runs with standard permissions. Windows CI builds a separate unsigned VM test package with the elevation capability so it can be tested under the existing VM test identity. Microsoft requires approval for that capability in any Store submission. [Microsoft capability documentation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/app-capability-declarations)
+
 ## Build
 
 From a reviewed checkout on a Windows development machine:

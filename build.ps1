@@ -5,7 +5,8 @@ param(
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Release',
     [switch]$Msix,
-    [string]$MakeAppxPath
+    [string]$MakeAppxPath,
+    [switch]$AdministratorVmTest
 )
 
 Set-StrictMode -Version Latest
@@ -94,7 +95,7 @@ https://github.com/CalCloudSolutions/calshell-studio
     Write-Host 'Manual Windows UI, Git authentication and live AI validation remain separate checks.'
     if ($Msix) {
         & (Join-Path $PSScriptRoot 'packaging\msix\Build-Msix.ps1') -Configuration $Configuration `
-            -PowerShell7Path $PowerShell7Path -MakeAppxPath $MakeAppxPath
+            -PowerShell7Path $PowerShell7Path -MakeAppxPath $MakeAppxPath -AdministratorVmTest:$AdministratorVmTest
     }
 }
 finally {

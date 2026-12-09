@@ -6,12 +6,12 @@ using CalShell.App.Models;
 
 namespace CalShell.App.Services;
 
-internal sealed class SecureLocalStore
+internal sealed class SecureLocalStore(bool administrator = false)
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("CalShell.Studio.v1.local-user");
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private string RecoveryPath => Path.Combine(LocalSettings.DataDirectory, "drafts.dpapi");
-    private string KeyPath => Path.Combine(LocalSettings.DataDirectory, "openai-key.dpapi");
+    private string RecoveryPath => Path.Combine(LocalSettings.DataDirectory, administrator ? "drafts-administrator.dpapi" : "drafts.dpapi");
+    private string KeyPath => Path.Combine(LocalSettings.DataDirectory, administrator ? "openai-key-administrator.dpapi" : "openai-key.dpapi");
 
     public string? ReadApiKey()
     {

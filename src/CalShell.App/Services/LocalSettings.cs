@@ -5,33 +5,44 @@ namespace CalShell.App.Services;
 
 internal sealed class LocalSettings
 {
+    private bool _administrator;
     public string Theme { get; set; } = "System";
     public string AiModel { get; set; } = "";
     public double EditorFontSize { get; set; } = 14;
     public int TextScale { get; set; } = 100;
 
     public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CalCloud", "CalShellStudio");
-    private static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
+    private static string SettingsPath(bool administrator) =>
+        Path.Combine(DataDirectory, administrator ? "settings-administrator.json" : "settings.json");
 
-    public static LocalSettings Load()
+    public static LocalSettings Load(bool administrator = false)
     {
+        var settings = new LocalSettings { _administrator = administrator };
         try
         {
-            if (!File.Exists(SettingsPath)) return new();
-            var settings = JsonSerializer.Deserialize<LocalSettings>(File.ReadAllText(SettingsPath)) ?? new();
+            var path = SettingsPath(administrator);
+            if (administrator && !File.Exists(path)) path = SettingsPath(false);
+            if (!File.Exists(path)) return settings;
+            settings = JsonSerializer.Deserialize<LocalSettings>(File.ReadAllText(path)) ?? settings;
+            settings._administrator = administrator;
             if (!ThemeManager.Preferences.Contains(settings.Theme)) settings.Theme = "System";
             settings.EditorFontSize = Math.Clamp(settings.EditorFontSize, 10, 28);
             settings.TextScale = Math.Clamp(settings.TextScale, 80, 150);
             return settings;
         }
-        catch { return new(); }
+        catch { return new LocalSettings { _administrator = administrator }; }
     }
 
     public void Save()
     {
         Directory.CreateDirectory(DataDirectory);
-        var temp = SettingsPath + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(temp, SettingsPath, true);
+        var path = SettingsPath(_administrator);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(temp, path, true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 }

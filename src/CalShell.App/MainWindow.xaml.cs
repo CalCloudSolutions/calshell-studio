@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Security.Principal;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -24,8 +23,8 @@ public partial class MainWindow : Window
 {
     private const string ScriptAssistReportUrl = "https://calcloud.me/contact";
 
-    private readonly LocalSettings _settings = LocalSettings.Load();
-    private readonly SecureLocalStore _secureStore = new();
+    private readonly LocalSettings _settings;
+    private readonly SecureLocalStore _secureStore;
     private readonly GitService _git = new();
     private readonly OpenAiAssistant _assistant = new();
     private readonly Dictionary<TabItem, ScriptDocument> _documents = new();
@@ -42,7 +41,7 @@ public partial class MainWindow : Window
     private string? _workspace;
     private bool _workspaceTrusted;
     private bool _ready;
-    private bool _isElevated;
+    private readonly bool _isElevated;
     private bool _closingApproved;
     private bool _closingInProgress;
     private bool _executionInProgress;
@@ -64,8 +63,12 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        _isElevated = WindowsElevation.IsAdministrator();
+        _settings = LocalSettings.Load(_isElevated);
+        _secureStore = new SecureLocalStore(_isElevated);
         InitializeComponent();
         InitializeAppearance();
+        InitializeAdministratorMode();
         _recoveryTimer.Tick += RecoveryTimer_Tick;
         _outputTimer.Tick += (_, _) => FlushOutput();
         _outputTimer.Start();
@@ -82,9 +85,6 @@ public partial class MainWindow : Window
     {
         try
         {
-            using (var identity = WindowsIdentity.GetCurrent()) _isElevated = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
-            PermissionStatusText.Text = _isElevated ? "ADMINISTRATOR · scripts inherit elevation" : "Standard user";
-            if (_isElevated) PermissionStatusText.SetResourceReference(TextBlock.ForegroundProperty, "WarningForeground");
             AiModelBox.Text = _settings.AiModel;
             try
             {
