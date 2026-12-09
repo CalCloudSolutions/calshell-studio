@@ -84,6 +84,7 @@
 
   <Style TargetType="ComboBox">
     <Setter Property="MinHeight" Value="32" />
+    <Setter Property="FontSize" Value="{DynamicResource BodyTextSize}" />
     <Setter Property="Background" Value="{DynamicResource ControlBackground}" />
     <Setter Property="Foreground" Value="{DynamicResource AppForeground}" />
     <Setter Property="BorderBrush" Value="{DynamicResource AppBorder}" />
@@ -95,6 +96,7 @@
   </Style>
 
   <Style TargetType="ComboBoxItem">
+    <Setter Property="FontSize" Value="{DynamicResource BodyTextSize}" />
     <Setter Property="Foreground" Value="{DynamicResource AppForeground}" />
     <Setter Property="Padding" Value="8,5" />
     <Setter Property="Template">
@@ -180,6 +182,7 @@
   <Style TargetType="ListBoxItem" BasedOn="{StaticResource CalShellListRow}" />
 
   <Style TargetType="ContextMenu">
+    <Setter Property="FontSize" Value="{DynamicResource BodyTextSize}" />
     <Setter Property="Background" Value="{DynamicResource ControlBackground}" />
     <Setter Property="Foreground" Value="{DynamicResource AppForeground}" />
     <Setter Property="Template">
@@ -194,6 +197,7 @@
   </Style>
 
   <Style TargetType="MenuItem">
+    <Setter Property="FontSize" Value="{DynamicResource BodyTextSize}" />
     <Setter Property="Foreground" Value="{DynamicResource AppForeground}" />
     <Setter Property="Padding" Value="9,5" />
     <Setter Property="Template">
@@ -201,6 +205,11 @@
         <ControlTemplate TargetType="MenuItem">
           <Border x:Name="Row" Background="Transparent" Padding="{TemplateBinding Padding}" CornerRadius="3">
             <DockPanel>
+              <TextBlock x:Name="Check" DockPanel.Dock="Left" Text="✓" Foreground="{DynamicResource AccentBrush}"
+                         Visibility="Collapsed" Margin="0,0,9,0" />
+              <Path x:Name="SubmenuArrow" DockPanel.Dock="Right" Data="M 0,0 L 4,4 L 0,8"
+                    Stroke="{DynamicResource MutedForeground}" StrokeThickness="1.3" VerticalAlignment="Center"
+                    Visibility="Collapsed" Margin="16,0,0,0" />
               <TextBlock x:Name="Gesture" DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" Foreground="{DynamicResource MutedForeground}" Margin="18,0,0,0" />
               <Popup x:Name="PART_Popup" Placement="Right" AllowsTransparency="True" Focusable="False" IsOpen="{TemplateBinding IsSubmenuOpen}">
                 <Border Background="{DynamicResource ControlBackground}" BorderBrush="{DynamicResource AppBorder}" BorderThickness="1" CornerRadius="4" Padding="3">
@@ -214,6 +223,19 @@
             <Trigger Property="Role" Value="TopLevelHeader">
               <Setter TargetName="PART_Popup" Property="Placement" Value="Bottom" />
             </Trigger>
+            <Trigger Property="Role" Value="SubmenuHeader">
+              <Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsCheckable" Value="True">
+              <Setter TargetName="Check" Property="Visibility" Value="Hidden" />
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsCheckable" Value="True" />
+                <Condition Property="IsChecked" Value="True" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+            </MultiTrigger>
             <Trigger Property="InputGestureText" Value="">
               <Setter TargetName="Gesture" Property="Visibility" Value="Collapsed" />
             </Trigger>
@@ -233,6 +255,7 @@
   </Style>
 
   <Style TargetType="ToolTip">
+    <Setter Property="FontSize" Value="{DynamicResource BodyTextSize}" />
     <Setter Property="Background" Value="{DynamicResource ControlBackground}" />
     <Setter Property="Foreground" Value="{DynamicResource AppForeground}" />
     <Setter Property="BorderBrush" Value="{DynamicResource AppBorder}" />

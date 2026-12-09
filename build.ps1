@@ -67,8 +67,9 @@ try {
         }
     }
     Copy-Item -LiteralPath 'THIRD-PARTY-NOTICES.md', 'LICENSING.md' -Destination $packageDirectory -Force
-    @'
-CalShell Studio 0.1.0-alpha.1 - Windows x64 framework-dependent portable build
+    $appVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $packageDirectory 'CalShell.dll')).Version.ToString(4)
+    $startHere = @'
+CalShell Studio @BUILD_VERSION@ - Windows x64 framework-dependent portable build
 
 Requires .NET 10 Desktop Runtime and a separately installed PowerShell engine.
 Extract the entire ZIP to a local folder. Run CalShell.exe as a standard user.
@@ -80,9 +81,11 @@ Do not weaken your security policy to run it.
 
 Source, validation status and limitations:
 https://github.com/CalCloudSolutions/calshell-studio
-'@ | Set-Content -LiteralPath (Join-Path $packageDirectory 'START-HERE.txt') -Encoding UTF8
+'@
+    $startHere.Replace('@BUILD_VERSION@', $appVersion) |
+        Set-Content -LiteralPath (Join-Path $packageDirectory 'START-HERE.txt') -Encoding UTF8
 
-    $archivePath = Join-Path $PSScriptRoot 'artifacts\CalShellStudio-0.1.0-alpha.1-win-x64-framework-dependent.zip'
+    $archivePath = Join-Path $PSScriptRoot ('artifacts\CalShellStudio-{0}-win-x64-framework-dependent.zip' -f $appVersion)
     Compress-Archive -Path (Join-Path $packageDirectory '*') -DestinationPath $archivePath -Force
     $digest = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
     ('{0}  {1}' -f $digest, [IO.Path]::GetFileName($archivePath)) |

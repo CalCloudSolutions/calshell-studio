@@ -88,12 +88,14 @@ foreach ($logo in @($manifest.Package.Properties.Logo,
     Assert-Package (Test-Path -LiteralPath (Join-Path $assetRoot $logo) -PathType Leaf) ('Manifest asset missing: ' + $logo)
 }
 if ($PackageDirectory) {
-    foreach ($file in @('CalShell.exe','CalShell.Core.dll','Runtime\CalShell.Bridge.ps1','Runtime\BridgeHost.cs.txt','Runtime\CalShell.Completion.ps1',
+    foreach ($file in @('CalShell.exe','CalShell.dll','CalShell.Core.dll','Runtime\CalShell.Bridge.ps1','Runtime\BridgeHost.cs.txt','Runtime\CalShell.Completion.ps1',
         'coreclr.dll','clrjit.dll','hostfxr.dll','hostpolicy.dll','System.Private.CoreLib.dll','PresentationFramework.dll',
         'THIRD-PARTY-NOTICES.md','LICENSING.md','RuntimeNotices\NETCore-LICENSE.txt','RuntimeNotices\NETCore-THIRD-PARTY-NOTICES.txt',
         'RuntimeNotices\WindowsDesktop-LICENSE.txt')) {
         Assert-Package (Test-Path -LiteralPath (Join-Path $PackageDirectory $file) -PathType Leaf) ('Missing self-contained payload: ' + $file)
     }
+    $assemblyVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $PackageDirectory 'CalShell.dll')).Version
+    Assert-Package ($assemblyVersion -eq $version) 'The version displayed by CalShell must match the MSIX manifest.'
     $config = Get-Content -LiteralPath (Join-Path $PackageDirectory 'CalShell.runtimeconfig.json') -Raw | ConvertFrom-Json
     Assert-Package (@($config.runtimeOptions.includedFrameworks).Count -eq 2 -and
         -not $config.runtimeOptions.PSObject.Properties['framework'] -and -not $config.runtimeOptions.PSObject.Properties['frameworks']) 'The Store payload must be self-contained, with both NETCore and WindowsDesktop runtimes included.'

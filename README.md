@@ -4,9 +4,9 @@ MSIX development packaging: see [Microsoft Store packaging](docs/msix-packaging.
 
 **A PowerShell workspace by CalCloud.**
 
-A native Windows scripting workbench with separate PowerShell 7 and Windows PowerShell 5.1 sessions, a local script explorer, explicit Git workflows, optional Script Assist, and light, dark, and system appearance.
+A native Windows scripting workbench with separate PowerShell 7 and Windows PowerShell 5.1 sessions, a local script explorer, explicit Git workflows, optional Script Assist, and configurable themes and text size.
 
-**Status: 0.1.0-alpha.1 - foundation implementation.** This is an early development build, not a production-ready replacement for an established PowerShell editor. Check the actual [Windows build results](https://github.com/CalCloudSolutions/calshell-studio/actions) before downloading an artifact. A successful CI build does not replace manual Windows UI and administration-workflow validation.
+**Status: early development.** Check the [Windows build results](https://github.com/CalCloudSolutions/calshell-studio/actions) before downloading an artifact. The package version is displayed in the app header and under **Help > About CalShell Studio**.
 
 ## Design principles
 
@@ -44,6 +44,12 @@ The [feature status](docs/feature-status.md), [product specification](docs/produ
 - An OpenAI API account, model ID, and personal API key only if Script Assist is enabled.
 
 PowerShell is deliberately not embedded in the application. Runtime versions can be maintained independently. The latest stable PowerShell release verified during initial planning was 7.7.0 on 2026-12-03; consult the [official releases](https://github.com/PowerShell/PowerShell/releases) for current versions.
+
+## Appearance and Script Assist
+
+Choose **View > Theme** or use the **Appearance** selector. **Terminal Green** pairs green text with dark surfaces. Use **View > Text size** or press **Ctrl++**, **Ctrl+-**, or **Ctrl+0** to enlarge, reduce, or reset text across the editor, console, and app controls.
+
+To connect Script Assist, open the panel and follow **Connect OpenAI**. Create an [OpenAI project API key](https://platform.openai.com/api-keys), check your [API billing](https://platform.openai.com/settings/organization/billing/overview), and enter a [Responses API model ID](https://platform.openai.com/docs/models) available to your project. Paste the key into the masked **API key** field. Choose **Draft command**, describe a task, select **Preview request**, then use **Send preview to OpenAI** when ready.
 
 ## Build
 

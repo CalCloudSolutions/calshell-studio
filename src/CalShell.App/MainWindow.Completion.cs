@@ -108,6 +108,7 @@ public partial class MainWindow
             window.SetResourceReference(ForegroundProperty, "AppForeground");
             window.CompletionList.SetResourceReference(BackgroundProperty, "ControlBackground");
             window.CompletionList.SetResourceReference(ForegroundProperty, "AppForeground");
+            window.CompletionList.SetResourceReference(FontSizeProperty, "BodyTextSize");
             foreach (var item in result.Items) window.CompletionList.CompletionData.Add(new CompletionEntry(item));
             window.Closed += (_, _) => { if (ReferenceEquals(_completionWindow, window)) _completionWindow = null; };
             _completionWindow = window;

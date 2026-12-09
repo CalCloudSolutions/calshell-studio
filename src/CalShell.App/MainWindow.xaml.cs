@@ -65,6 +65,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializeAppearance();
         _recoveryTimer.Tick += RecoveryTimer_Tick;
         _outputTimer.Tick += (_, _) => FlushOutput();
         _outputTimer.Start();
@@ -74,6 +75,7 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
         ThemeManager.Apply(_settings.Theme);
+        ApplyTextScale();
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -83,7 +85,6 @@ public partial class MainWindow : Window
             using (var identity = WindowsIdentity.GetCurrent()) _isElevated = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
             PermissionStatusText.Text = _isElevated ? "ADMINISTRATOR · scripts inherit elevation" : "Standard user";
             if (_isElevated) PermissionStatusText.SetResourceReference(TextBlock.ForegroundProperty, "WarningForeground");
-            ThemeBox.SelectedIndex = _settings.Theme switch { "Light" => 1, "Dark" => 2, _ => 0 };
             AiModelBox.Text = _settings.AiModel;
             try
             {
@@ -135,7 +136,7 @@ public partial class MainWindow : Window
         AttachEditorCompletion(document);
         var tab = new TabItem { Content = document.Editor, Tag = document };
         var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        var close = new Button { Content = "×", FontSize = 15, Padding = new Thickness(5, 0, 5, 0), MinHeight = 22, Margin = new Thickness(7, 0, 0, 0), ToolTip = "Close script" };
+        var close = new Button { Content = "×", Padding = new Thickness(5, 0, 5, 0), MinHeight = 22, Margin = new Thickness(7, 0, 0, 0), ToolTip = "Close script" };
         close.Click += async (_, args) => { args.Handled = true; await CloseDocumentAsync(tab); };
         var header = new StackPanel { Orientation = Orientation.Horizontal };
         header.Children.Add(title); header.Children.Add(close); tab.Header = header;
@@ -177,7 +178,7 @@ public partial class MainWindow : Window
         document.Editor.TextArea.SelectionBrush = (Brush)FindResource("SelectionBrush");
         document.Editor.TextArea.SelectionForeground = (Brush)FindResource("AppForeground");
         document.Editor.SyntaxHighlighting = document.IsPowerShell ? ThemeManager.CreatePowerShellHighlighting() : null;
-        document.Editor.FontSize = _settings.EditorFontSize;
+        document.Editor.SetResourceReference(Control.FontSizeProperty, "EditorTextSize");
     }
 
     private void Document_Changed(object sender, SelectionChangedEventArgs e)
@@ -722,31 +723,6 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowError("Forget API key", ex); }
     }
 
-    private void Theme_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_ready) return;
-        _settings.Theme = (ThemeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "System";
-        ApplyTheme(); TrySaveSettings();
-    }
-    private void ApplyTheme() { ThemeManager.Apply(_settings.Theme); foreach (var doc in _documents.Values) ApplyEditorTheme(doc); }
-    private void SystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
-    {
-        if (Dispatcher.HasShutdownStarted) return;
-        if (_settings.Theme == "System") Dispatcher.InvokeAsync(ApplyTheme);
-        else if (e.Category == UserPreferenceCategory.Accessibility)
-            Dispatcher.InvokeAsync(() =>
-            {
-                foreach (Window window in Application.Current.Windows) ThemeManager.ApplyTitleBar(window);
-            });
-    }
-    private void ZoomIn_Click(object sender, RoutedEventArgs e) => ChangeFontSize(1);
-    private void ZoomOut_Click(object sender, RoutedEventArgs e) => ChangeFontSize(-1);
-    private void ChangeFontSize(int delta)
-    {
-        _settings.EditorFontSize = Math.Clamp(_settings.EditorFontSize + delta, 10, 28);
-        foreach (var doc in _documents.Values) doc.Editor.FontSize = _settings.EditorFontSize;
-        TrySaveSettings();
-    }
     private void TrySaveSettings() { try { _settings.Save(); } catch (Exception ex) { StatusText.Text = "Settings could not be saved: " + ex.Message; } }
     private void ScheduleRecovery() { _recoveryTimer.Stop(); _recoveryTimer.Start(); }
     private async void RecoveryTimer_Tick(object? sender, EventArgs e) { _recoveryTimer.Stop(); await SaveRecoveryAsync(); }
@@ -758,6 +734,7 @@ public partial class MainWindow : Window
 
     private async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (TryHandleTextZoom(e)) return;
         if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.F5) { e.Handled = true; RunScript_Click(sender, e); }
         else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.F8) { e.Handled = true; RunSelection_Click(sender, e); }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.N) { e.Handled = true; New_Click(sender, e); }
@@ -768,7 +745,6 @@ public partial class MainWindow : Window
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.W && DocumentTabs.SelectedItem is TabItem tab) { e.Handled = true; await CloseDocumentAsync(tab); }
     }
 
-    private void About_Click(object sender, RoutedEventArgs e) => MessageBox.Show(this, "CalShell Studio 0.1 alpha\nby CalCloud\n\nNative editor, separate PowerShell 7 and 5.1 sessions, local/GitHub script workspaces and optional AI drafting and review.\n\nUse Ctrl+Space for PowerShell 7 editor suggestions. The native-terminal button opens interactive terminal applications.\n\nScripts run with your Windows permissions. Stopping execution does not roll back completed changes.", "About CalShell Studio", MessageBoxButton.OK, MessageBoxImage.Information);
     private void Exit_Click(object sender, RoutedEventArgs e) => Close();
 
     private async void Window_Closing(object? sender, CancelEventArgs e)

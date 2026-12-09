@@ -12,12 +12,16 @@ namespace CalShell.App.Services;
 
 internal static class ThemeManager
 {
+    public static IReadOnlyList<string> Preferences { get; } =
+        Array.AsReadOnly(new[] { "System", "Light", "Dark", "Terminal Green", "Graphite", "Midnight Violet", "Midnight Blue", "Warm Dark" });
     public static bool IsDark { get; private set; }
 
     public static void Apply(string preference)
     {
-        IsDark = preference == "Dark" || (preference == "System" && SystemUsesDark());
-        var name = IsDark ? "Dark" : "Light";
+        var name = preference == "System" || !Preferences.Contains(preference)
+            ? (SystemUsesDark() ? "Dark" : "Light")
+            : preference.Replace(" ", "", StringComparison.Ordinal);
+        IsDark = name != "Light";
         var dictionary = new ResourceDictionary { Source = new Uri($"/CalShell;component/Themes/{name}.xaml", UriKind.Relative) };
         var dictionaries = Application.Current.Resources.MergedDictionaries;
         if (dictionaries.Count > 0) dictionaries[0] = dictionary;
@@ -63,10 +67,10 @@ internal static class ThemeManager
 
     public static IHighlightingDefinition CreatePowerShellHighlighting()
     {
-        var comment = IsDark ? "#83AD9D" : "#49765F";
-        var command = IsDark ? "#8EBDED" : "#225F9E";
-        var variable = IsDark ? "#CBA8EF" : "#784A9B";
-        var literal = IsDark ? "#DFB783" : "#8D591F";
+        var comment = SyntaxColor("SyntaxComment");
+        var command = SyntaxColor("SyntaxCommand");
+        var variable = SyntaxColor("SyntaxVariable");
+        var literal = SyntaxColor("SyntaxString");
         var xml = $"""
           <SyntaxDefinition name="PowerShell" extensions=".ps1;.psm1;.psd1" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
             <Color name="Comment" foreground="{comment}" />
@@ -87,4 +91,6 @@ internal static class ThemeManager
         using var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         return HighlightingLoader.Load(reader, HighlightingManager.Instance);
     }
+
+    private static string SyntaxColor(string key) => ((SolidColorBrush)Application.Current.FindResource(key)).Color.ToString();
 }

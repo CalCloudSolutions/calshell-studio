@@ -17,4 +17,8 @@
   <SolidColorBrush x:Key="WarningBackground" Color="#FFF3D6" />
   <SolidColorBrush x:Key="WarningForeground" Color="#6F5217" />
   <SolidColorBrush x:Key="AddedBackground" Color="#E6F4EC" />
+  <SolidColorBrush x:Key="SyntaxComment" Color="#49765F" />
+  <SolidColorBrush x:Key="SyntaxCommand" Color="#225F9E" />
+  <SolidColorBrush x:Key="SyntaxVariable" Color="#784A9B" />
+  <SolidColorBrush x:Key="SyntaxString" Color="#8D591F" />
 </ResourceDictionary>

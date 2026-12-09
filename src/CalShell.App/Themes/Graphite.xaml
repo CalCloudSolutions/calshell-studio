@@ -1,0 +1,24 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="Dark.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+  <SolidColorBrush x:Key="AppBackground" Color="#1D2227" />
+  <SolidColorBrush x:Key="AppForeground" Color="#E1E7ED" />
+  <SolidColorBrush x:Key="MutedForeground" Color="#BEC8D0" />
+  <SolidColorBrush x:Key="ChromeBackground" Color="#252C34" />
+  <SolidColorBrush x:Key="PanelBackground" Color="#232A31" />
+  <SolidColorBrush x:Key="EditorBackground" Color="#161C22" />
+  <SolidColorBrush x:Key="ControlBackground" Color="#303941" />
+  <SolidColorBrush x:Key="AppBorder" Color="#4D5D69" />
+  <SolidColorBrush x:Key="ScrollThumbBrush" Color="#778995" />
+  <SolidColorBrush x:Key="AccentBrush" Color="#90C2ED" />
+  <SolidColorBrush x:Key="AccentForeground" Color="#102030" />
+  <SolidColorBrush x:Key="SelectionBrush" Color="#354C5E" />
+  <SolidColorBrush x:Key="HoverBackground" Color="#303F4C" />
+  <SolidColorBrush x:Key="ExplorerBackground" Color="#252D34" />
+  <SolidColorBrush x:Key="FolderForeground" Color="#E8CB92" />
+  <SolidColorBrush x:Key="SyntaxComment" Color="#93A4B4" />
+  <SolidColorBrush x:Key="SyntaxCommand" Color="#9BCDFF" />
+  <SolidColorBrush x:Key="SyntaxVariable" Color="#D6B4F0" />
+  <SolidColorBrush x:Key="SyntaxString" Color="#AED69B" />
+</ResourceDictionary>

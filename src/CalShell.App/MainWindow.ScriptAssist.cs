@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Navigation;
 using CalShell.App.Models;
 using CalShell.Core.AI;
 
@@ -8,6 +9,13 @@ namespace CalShell.App;
 
 public partial class MainWindow
 {
+    private void OpenAiSetupLink(object sender, RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception) { ShowInfo($"Open {e.Uri.AbsoluteUri} in your browser."); }
+    }
+
     private sealed record AiSelection(ScriptDocument Document, int Start, int Length, string DocumentText);
     private sealed record AiPreview(AiRequest Request, AiSelection? Selection);
 
