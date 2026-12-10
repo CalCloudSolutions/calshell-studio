@@ -20,6 +20,18 @@ namespace CalShell.Bridge
         private static readonly object StateLock = new object();
         private static readonly object PromptLock = new object();
         private static readonly Dictionary<string, InputReply> Replies = new Dictionary<string, InputReply>();
+        private static readonly HashSet<string> ReservedVariables = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "_", "args", "ConsoleFileName", "EnabledExperimentalFeatures", "Error", "Event",
+            "EventArgs", "EventSubscriber", "ExecutionContext", "false", "foreach", "HOME", "Host",
+            "input", "IsCoreCLR", "IsLinux", "IsMacOS", "IsWindows", "LASTEXITCODE", "Matches",
+            "MyInvocation", "NestedPromptLevel", "null", "PID", "PROFILE", "PSBoundParameters",
+            "PSCmdlet", "PSCommandPath", "PSCulture", "PSDebugContext", "PSEdition", "PSHOME",
+            "PSItem", "PSScriptRoot", "PSSenderInfo", "PSUICulture", "PSVersionTable", "PWD", "Sender",
+            "ShellId", "StackTrace", "switch", "this", "true"
+        };
+        private static readonly HashSet<string> DefaultVariables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> ConfiguredVariables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static Runspace Session;
         private static PowerShell Active;
         private static volatile bool StopRequested;
@@ -44,6 +56,7 @@ namespace CalShell.Bridge
             // PathIntrinsics.SetLocation accepts wildcard syntax. Escape the absolute
             // filesystem path so brackets, question marks, and backticks remain literal.
             Session.SessionStateProxy.Path.SetLocation(WildcardPattern.Escape(Path.GetFullPath(workingDirectory)));
+            foreach (var variable in GetVariableObjects()) DefaultVariables.Add(variable.Name);
             Send("ready", Encode(Session.Version.ToString()));
 
             try
@@ -98,7 +111,8 @@ namespace CalShell.Bridge
                     Send("complete", id, "0", "0", Encode("A command is already running in this session."));
                     return;
                 }
-                if (kind != "script" && kind != "file") throw new InvalidDataException("Invalid execution type.");
+                if (kind != "script" && kind != "file" && kind != "set-variable" && kind != "remove-variable" && kind != "list-variables")
+                    throw new InvalidDataException("Invalid execution type.");
                 Busy = true;
                 StopRequested = false;
             }
@@ -113,10 +127,20 @@ namespace CalShell.Bridge
         {
             bool success = false;
             bool stopped = false;
+            bool variableOperation = kind == "set-variable" || kind == "remove-variable" || kind == "list-variables";
             string failure = null;
+            string snapshot = null;
             int streamErrors = 0;
             try
             {
+                if (variableOperation)
+                {
+                    if (StopRequested) throw new PipelineStoppedException();
+                    if (kind == "list-variables") snapshot = ReadVariables();
+                    else failure = ChangeVariable(kind == "set-variable", payload);
+                    success = failure == null;
+                    return;
+                }
                 using (var pipeline = PowerShell.Create())
                 using (var input = new PSDataCollection<PSObject>())
                 using (var output = new PSDataCollection<PSObject>())
@@ -198,8 +222,14 @@ namespace CalShell.Bridge
                 stopped = StopRequested || error is PipelineStoppedException;
                 if (!stopped)
                 {
-                    failure = error.Message;
-                    Output("Error", error.Message + Environment.NewLine);
+                    if (variableOperation)
+                        failure = kind == "list-variables" ? "PowerShell could not read the session variables."
+                            : "PowerShell rejected this variable change. It may be protected or have a different expected type.";
+                    else
+                    {
+                        failure = error.Message;
+                        Output("Error", error.Message + Environment.NewLine);
+                    }
                 }
             }
             finally
@@ -211,9 +241,66 @@ namespace CalShell.Bridge
                     Busy = false;
                 }
                 CancelInputs();
-                Send("complete", id, success && !stopped ? "1" : "0", stopped ? "1" : "0", Encode(failure));
+                if (snapshot != null && success && !stopped)
+                    Send("complete", id, "1", "0", Encode(failure), Encode(snapshot));
+                else
+                    Send("complete", id, success && !stopped ? "1" : "0", stopped ? "1" : "0", Encode(failure));
                 if (ExitRequested) Environment.Exit(ExitCode);
             }
+        }
+
+        private static string ChangeVariable(bool set, string payload)
+        {
+            int separator = set ? payload.IndexOf('\n') : payload.Length;
+            if (separator <= 0) return "Invalid session variable request.";
+            string name = payload.Substring(0, separator);
+            if (ReservedVariables.Contains(name)) return "PowerShell reserves this variable name.";
+
+            // The worker is idle. These calls update runspace state directly and never parse a value as code.
+            var variables = Session.SessionStateProxy.PSVariable;
+            string qualifiedName = "global:" + name;
+            if (set)
+            {
+                variables.Set(qualifiedName, payload.Substring(separator + 1));
+                ConfiguredVariables.Add(name);
+            }
+            else
+            {
+                variables.Remove(qualifiedName);
+                ConfiguredVariables.Remove(name);
+            }
+            return null;
+        }
+
+        private static IEnumerable<PSVariable> GetVariableObjects()
+        {
+            foreach (var item in Session.SessionStateProxy.InvokeProvider.Item.Get("Variable::*"))
+            {
+                var variable = item.BaseObject as PSVariable;
+                if (variable != null) yield return variable;
+            }
+        }
+
+        private static string ReadVariables()
+        {
+            var rows = new StringBuilder();
+            foreach (var variable in GetVariableObjects())
+            {
+                if (ReservedVariables.Contains(variable.Name)
+                    || (DefaultVariables.Contains(variable.Name) && !ConfiguredVariables.Contains(variable.Name))) continue;
+                // Do not stringify objects. Access to arbitrary properties or formatting rules can execute code.
+                const int maxText = 4096;
+                var value = variable.Value as string;
+                bool preview = value != null && value.Length > maxText;
+                if (preview)
+                {
+                    int length = Char.IsHighSurrogate(value[maxText - 1]) ? maxText - 1 : maxText;
+                    value = value.Substring(0, length);
+                }
+                rows.Append(Encode(variable.Name)).Append('\t').Append(value == null ? "-" : preview ? "p" : "t")
+                    .Append('\t').Append(Encode(value)).Append('\n');
+            }
+            return rows.ToString();
         }
 
         private static void RequestStop()

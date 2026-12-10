@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Security.Principal;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,11 +21,14 @@ namespace CalShell.App;
 
 public partial class MainWindow : Window
 {
-    private readonly LocalSettings _settings = LocalSettings.Load();
-    private readonly SecureLocalStore _secureStore = new();
+    private const string ScriptAssistReportUrl = "https://calcloud.me/contact";
+
+    private readonly LocalSettings _settings;
+    private readonly SecureLocalStore _secureStore;
     private readonly GitService _git = new();
     private readonly OpenAiAssistant _assistant = new();
     private readonly Dictionary<TabItem, ScriptDocument> _documents = new();
+    private readonly HashSet<string> _openingDocuments = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PowerShellSession> _sessions = new();
     private readonly Dictionary<string, StringBuilder> _consoleBuffers = new();
     private readonly SemaphoreSlim _sessionGate = new(1, 1);
@@ -39,7 +41,7 @@ public partial class MainWindow : Window
     private string? _workspace;
     private bool _workspaceTrusted;
     private bool _ready;
-    private bool _isElevated;
+    private readonly bool _isElevated;
     private bool _closingApproved;
     private bool _closingInProgress;
     private bool _executionInProgress;
@@ -51,35 +53,38 @@ public partial class MainWindow : Window
     private int _untitledSequence;
     private PowerShellSession? _activeExecutionSession;
     private CancellationTokenSource? _aiCancellation;
-    private AiSnapshot? _aiSnapshot;
-    private string? _proposedReplacement;
 
     private ScriptDocument? CurrentDocument => DocumentTabs.SelectedItem is TabItem tab && _documents.TryGetValue(tab, out var doc) ? doc : null;
     private PowerShellEngine? SelectedEngine => EngineBox.SelectedItem as PowerShellEngine;
-    private sealed record AiSnapshot(ScriptDocument Document, int Start, int Length, string Text, string FullDocumentText, string Engine);
     private sealed record GitEntryView(GitStatusEntry Entry)
     {
         public string Display => $"{Entry.IndexStatus}{Entry.WorkTreeStatus}  {Entry.Path}";
     }
-    private sealed record ExplorerNode(string Path, bool IsDirectory);
 
     public MainWindow()
     {
+        _isElevated = WindowsElevation.IsAdministrator();
+        _settings = LocalSettings.Load(_isElevated);
+        _secureStore = new SecureLocalStore(_isElevated);
         InitializeComponent();
+        InitializeAppearance();
+        InitializeAdministratorMode();
         _recoveryTimer.Tick += RecoveryTimer_Tick;
         _outputTimer.Tick += (_, _) => FlushOutput();
         _outputTimer.Start();
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ThemeManager.Apply(_settings.Theme);
+        ApplyTextScale();
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         try
         {
-            ThemeManager.Apply(_settings.Theme);
-            using (var identity = WindowsIdentity.GetCurrent()) _isElevated = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
-            PermissionStatusText.Text = _isElevated ? "ADMINISTRATOR · scripts inherit elevation" : "Standard user";
-            if (_isElevated) PermissionStatusText.SetResourceReference(TextBlock.ForegroundProperty, "WarningForeground");
-            ThemeBox.SelectedIndex = _settings.Theme switch { "Light" => 1, "Dark" => 2, _ => 0 };
             AiModelBox.Text = _settings.AiModel;
             try
             {
@@ -88,11 +93,14 @@ public partial class MainWindow : Window
             }
             catch { KeyStatusText.Text = "The saved key could not be decrypted. Enter and save it again."; }
 
-            var engines = await EngineDiscovery.DiscoverAsync();
-            EngineBox.ItemsSource = engines;
-            EngineBox.SelectedItem = engines.FirstOrDefault(engine => !engine.IsLegacy);
             RestoreDrafts();
             if (_documents.Count == 0) AddDocument(ScriptDocument.New(++_untitledSequence));
+            RefreshWindowTitle();
+            StatusText.Text = "Finding installed PowerShell engines…";
+            var engines = await Task.Run(() => EngineDiscovery.DiscoverAsync());
+            if (_closingApproved) return;
+            EngineBox.ItemsSource = engines;
+            EngineBox.SelectedItem = engines.FirstOrDefault(engine => !engine.IsLegacy);
             _ready = true;
             SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
             RefreshSessionStatus();
@@ -121,24 +129,37 @@ public partial class MainWindow : Window
     private void AddDocument(ScriptDocument document)
     {
         ApplyEditorTheme(document);
-        SearchPanel.Install(document.Editor);
+        var search = SearchPanel.Install(document.Editor);
+        search.SetResourceReference(BackgroundProperty, "ChromeBackground");
+        search.SetResourceReference(ForegroundProperty, "AppForeground");
+        search.SetResourceReference(SearchPanel.MarkerBrushProperty, "SelectionBrush");
+        AttachEditorCompletion(document);
         var tab = new TabItem { Content = document.Editor, Tag = document };
         var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        var close = new Button { Content = "×", FontSize = 15, Padding = new Thickness(5, 0, 5, 0), MinHeight = 22, Margin = new Thickness(7, 0, 0, 0), ToolTip = "Close script" };
+        var close = new Button { Content = "×", Padding = new Thickness(5, 0, 5, 0), MinHeight = 22, Margin = new Thickness(7, 0, 0, 0), ToolTip = "Close script" };
         close.Click += async (_, args) => { args.Handled = true; await CloseDocumentAsync(tab); };
         var header = new StackPanel { Orientation = Orientation.Horizontal };
         header.Children.Add(title); header.Children.Add(close); tab.Header = header;
         _documents.Add(tab, document);
         DocumentTabs.Items.Add(tab);
         DocumentTabs.SelectedItem = tab;
+        document.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(ScriptDocument.IsDirty) or nameof(ScriptDocument.DisplayName))
+            {
+                RefreshDocumentHeader(tab, document);
+                if (ReferenceEquals(CurrentDocument, document)) RefreshWindowTitle();
+            }
+        };
         document.Editor.TextChanged += (_, _) =>
         {
-            RefreshDocumentHeader(tab, document);
             ScheduleRecovery();
-            RefreshDocumentStatus();
-            if (_aiSnapshot?.Document == document) ApplyAiButton.IsEnabled = CanApplyAi();
+            if (_aiPreview?.Selection?.Document == document) RefreshAiActions();
         };
-        document.Editor.TextArea.Caret.PositionChanged += (_, _) => RefreshDocumentStatus();
+        document.Editor.TextArea.Caret.PositionChanged += (_, _) =>
+        {
+            if (ReferenceEquals(CurrentDocument, document)) RefreshDocumentStatus();
+        };
         RefreshDocumentHeader(tab, document);
         document.Editor.Focus();
     }
@@ -155,14 +176,18 @@ public partial class MainWindow : Window
         document.Editor.SetResourceReference(Control.ForegroundProperty, "AppForeground");
         document.Editor.LineNumbersForeground = (Brush)FindResource("MutedForeground");
         document.Editor.TextArea.SelectionBrush = (Brush)FindResource("SelectionBrush");
-        document.Editor.SyntaxHighlighting = ThemeManager.CreatePowerShellHighlighting();
-        document.Editor.FontSize = _settings.EditorFontSize;
+        document.Editor.TextArea.SelectionForeground = (Brush)FindResource("AppForeground");
+        document.Editor.SyntaxHighlighting = document.IsPowerShell ? ThemeManager.CreatePowerShellHighlighting() : null;
+        document.Editor.SetResourceReference(Control.FontSizeProperty, "EditorTextSize");
     }
 
     private void Document_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (!ReferenceEquals(e.Source, DocumentTabs)) return;
+        CloseEditorCompletion();
         RefreshDocumentStatus();
+        RefreshWindowTitle();
+        RevealExplorerPath(CurrentDocument?.FilePath);
     }
 
     private void RefreshDocumentStatus()
@@ -170,34 +195,46 @@ public partial class MainWindow : Window
         if (DocumentStatusText is null) return;
         var doc = CurrentDocument;
         DocumentStatusText.Text = doc is null ? "" : $"{doc.EncodingLabel} · Ln {doc.Editor.TextArea.Caret.Line}, Col {doc.Editor.TextArea.Caret.Column}";
+    }
+
+    private void RefreshWindowTitle()
+    {
+        var doc = CurrentDocument;
         Title = (doc is null ? "CalShell Studio" : $"{doc.DisplayName}{(doc.IsDirty ? " *" : "")} - CalShell Studio") + (_isElevated ? " [Administrator]" : "");
     }
 
     private void New_Click(object sender, RoutedEventArgs e)
     {
-        if (_documents.Count >= 40) { ShowInfo("This alpha supports up to 40 open documents."); return; }
+        if (_documents.Count + _openingDocuments.Count >= 40) { ShowInfo("This alpha supports up to 40 open documents."); return; }
         AddDocument(ScriptDocument.New(++_untitledSequence));
     }
 
     private async void OpenFile_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Title = "Open PowerShell script", Filter = "PowerShell files|*.ps1;*.psm1;*.psd1|All files|*.*", Multiselect = false };
+        var dialog = new OpenFileDialog { Title = "Open a script or text file", Filter = "PowerShell files|*.ps1;*.psm1;*.psd1;*.ps1xml|All files|*.*", Multiselect = false };
         if (dialog.ShowDialog(this) == true) await OpenDocumentAsync(dialog.FileName);
     }
 
     private async Task OpenDocumentAsync(string path)
     {
+        string? pendingPath = null;
         try
         {
-            var existing = _documents.FirstOrDefault(pair => string.Equals(pair.Value.FilePath, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
+            var fullPath = Path.GetFullPath(path);
+            var existing = _documents.FirstOrDefault(pair => string.Equals(pair.Value.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
             if (existing.Key is not null) { DocumentTabs.SelectedItem = existing.Key; return; }
-            if (_documents.Count >= 40) { ShowInfo("Close a document before opening another. This alpha supports 40 tabs."); return; }
-            var doc = await ScriptDocument.OpenAsync(path);
+            if (_openingDocuments.Contains(fullPath)) return;
+            if (_documents.Count + _openingDocuments.Count >= 40) { ShowInfo("Close a document before opening another. This alpha supports 40 tabs."); return; }
+            _openingDocuments.Add(fullPath);
+            pendingPath = fullPath;
+            var doc = await ScriptDocument.OpenAsync(fullPath);
+            if (_closingInProgress || _closingApproved) return;
             AddDocument(doc);
-            if (_workspace is null) await SetWorkspaceAsync(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            if (_workspace is null) await SetWorkspaceAsync(Path.GetDirectoryName(fullPath)!);
             StatusText.Text = "Opened " + doc.DisplayName;
         }
-        catch (Exception ex) { ShowError("Open script", ex); }
+        catch (Exception ex) { ShowError("Open file", ex); }
+        finally { if (pendingPath is not null) _openingDocuments.Remove(pendingPath); }
     }
 
     private async void Save_Click(object sender, RoutedEventArgs e) { if (!_runPreparation && CurrentDocument is { } doc) await SaveDocumentAsync(doc); }
@@ -213,7 +250,7 @@ public partial class MainWindow : Window
             var replacement = await ScriptDocument.OpenAsync(doc.FilePath);
             var tab = _documents.First(pair => pair.Value == doc).Key;
             _documents.Remove(tab); DocumentTabs.Items.Remove(tab);
-            if (_aiSnapshot?.Document == doc) ClearAiPreview();
+            if (_aiPreview?.Selection?.Document == doc) ClearAiPreview();
             AddDocument(replacement); await SaveRecoveryAsync();
             StatusText.Text = "Reloaded " + replacement.DisplayName + " from disk. Review before running.";
         }
@@ -224,21 +261,26 @@ public partial class MainWindow : Window
     {
         try
         {
+            var priorPath = doc.FilePath;
             var path = doc.FilePath;
             if (saveAs || path is null)
             {
                 var dialog = new SaveFileDialog { Title = "Save PowerShell script", FileName = doc.DisplayName, Filter = "PowerShell script|*.ps1|PowerShell module|*.psm1|PowerShell data|*.psd1|All files|*.*", DefaultExt = ".ps1", AddExtension = true, OverwritePrompt = true };
-                if (_workspace is not null) dialog.InitialDirectory = _workspace;
+                if (SelectedExplorerFolder is { } folder) dialog.InitialDirectory = folder;
                 if (dialog.ShowDialog(this) != true) return false;
                 path = dialog.FileName;
             }
             if (await doc.ChangedOnDiskAsync(path) && MessageBox.Show(this, "This file changed or was removed outside CalShell. Overwrite the on-disk file with the editor content?", "External file change", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
             await doc.SaveAsync(path);
-            var tab = _documents.First(pair => pair.Value == doc).Key;
-            RefreshDocumentHeader(tab, doc); RefreshDocumentStatus();
             await SaveRecoveryAsync();
             StatusText.Text = "Saved " + doc.DisplayName + " · " + doc.EncodingLabel;
             if (_workspace is null) await SetWorkspaceAsync(Path.GetDirectoryName(path)!, true);
+            else if (!string.Equals(priorPath, doc.FilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyEditorTheme(doc);
+                RefreshWorkspaceExplorer();
+                RevealExplorerPath(doc.FilePath);
+            }
             return true;
         }
         catch (EncoderFallbackException) { ShowInfo("The existing file encoding cannot represent one or more new characters. The original file was preserved. Copy the content into a new UTF-8 script to save those characters."); return false; }
@@ -256,7 +298,7 @@ public partial class MainWindow : Window
             if (answer == MessageBoxResult.Yes && !await SaveDocumentAsync(doc)) return false;
         }
         _documents.Remove(tab); DocumentTabs.Items.Remove(tab);
-        if (_aiSnapshot?.Document == doc) ClearAiPreview();
+        if (_aiPreview?.Selection?.Document == doc) ClearAiPreview();
         await SaveRecoveryAsync();
         return true;
     }
@@ -271,6 +313,7 @@ public partial class MainWindow : Window
     {
         try
         {
+            await WaitForVariableReadAsync();
             var full = Path.GetFullPath(folder);
             if (!Directory.Exists(full)) throw new DirectoryNotFoundException("The workspace folder does not exist.");
             if (string.Equals(full, _workspace, StringComparison.OrdinalIgnoreCase)) return true;
@@ -278,61 +321,18 @@ public partial class MainWindow : Window
             if (_sessions.Count > 0 && MessageBox.Show(this, "Changing workspace closes the current PowerShell sessions, including their variables, modules and sign-ins. Continue?", "Change workspace", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
             await CloseSessionsAsync();
             _workspace = full; _workspaceTrusted = false;
-            ExplorerHint.Text = full;
+            CloseEditorCompletion();
             WorkspaceText.Text = "Untrusted workspace: " + full;
             TrustButton.Content = "Trust workspace"; TrustButton.IsEnabled = true;
             GitRepositoryText.Text = "Refresh to inspect this repository after trusting the workspace.";
             _diffGeneration++; GitChangesList.ItemsSource = null; GitDiffBox.Clear(); GitOutputBox.Clear();
             ClearAiPreview();
-            ExplorerTree.Items.Clear();
-            var root = CreateExplorerNode(full, true);
-            root.Header = new DirectoryInfo(full).Name;
-            ExplorerTree.Items.Add(root); root.IsExpanded = true;
+            RefreshWorkspaceExplorer(preserveState: false);
+            RevealExplorerPath(CurrentDocument?.FilePath);
             RefreshSessionStatus();
             return true;
         }
         catch (Exception ex) { ShowError("Open workspace", ex); return false; }
-    }
-
-    private TreeViewItem CreateExplorerNode(string path, bool directory)
-    {
-        var item = new TreeViewItem { Header = Path.GetFileName(path), Tag = new ExplorerNode(path, directory), ToolTip = path };
-        if (directory)
-        {
-            item.Items.Add(new TreeViewItem { Header = "Loading...", IsEnabled = false });
-            item.Expanded += Explorer_Expanded;
-        }
-        return item;
-    }
-
-    private void Explorer_Expanded(object sender, RoutedEventArgs e)
-    {
-        if (sender is not TreeViewItem item || !ReferenceEquals(e.OriginalSource, item) || item.Tag is not ExplorerNode node || !node.IsDirectory) return;
-        item.Expanded -= Explorer_Expanded;
-        item.Items.Clear();
-        try
-        {
-            var entries = Directory.EnumerateFileSystemEntries(node.Path).Take(1001).ToArray();
-            foreach (var path in entries.Take(1000).OrderBy(p => !Directory.Exists(p)).ThenBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
-            {
-                var attributes = File.GetAttributes(path);
-                if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
-                var directory = (attributes & FileAttributes.Directory) != 0;
-                if (directory && Path.GetFileName(path) is ".git" or ".vs" or "bin" or "obj") continue;
-                if (!directory && !new[] { ".ps1", ".psm1", ".psd1" }.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)) continue;
-                item.Items.Add(CreateExplorerNode(path, directory));
-            }
-            if (entries.Length > 1000) item.Items.Add(new TreeViewItem { Header = "Folder limited to 1,000 entries", IsEnabled = false });
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            item.Items.Add(new TreeViewItem { Header = "Folder unavailable", ToolTip = ex.Message, IsEnabled = false });
-        }
-    }
-
-    private async void Explorer_DoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (ExplorerTree.SelectedItem is TreeViewItem { Tag: ExplorerNode { IsDirectory: false } node }) await OpenDocumentAsync(node.Path);
     }
 
     private bool EnsureTrusted()
@@ -391,6 +391,7 @@ public partial class MainWindow : Window
 
     private async Task ExecuteAsync(string script, string? filePath = null, bool preparedScript = false)
     {
+        await WaitForVariableReadAsync();
         if (_closingInProgress) return;
         if (_gitBusy || (_runPreparation && !preparedScript)) { ShowInfo("Wait for the current Git operation or script preparation to finish."); return; }
         if (SelectedEngine is null) { ShowInfo("No supported PowerShell engine is selected."); return; }
@@ -485,8 +486,9 @@ public partial class MainWindow : Window
 
     private void Engine_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (ConsoleOutputBox is null) return;
-        if (_aiSnapshot is not null && !string.Equals(_aiSnapshot.Engine, SelectedEngine?.Name, StringComparison.Ordinal)) ClearAiPreview();
+        if (ConsoleOutputBox is null || !ReferenceEquals(e.Source, EngineBox)) return;
+        SelectCompletionEngine(SelectedEngine);
+        if (_aiPreview is not null && !string.Equals(_aiPreview.Request.Engine, SelectedEngine?.Name, StringComparison.Ordinal)) ClearAiPreview();
         ConsoleOutputBox.Text = SelectedEngine is { } engine && _consoleBuffers.TryGetValue(engine.Id, out var buffer) ? buffer.ToString() : "";
         RefreshSessionStatus();
     }
@@ -494,6 +496,7 @@ public partial class MainWindow : Window
     private void RefreshSessionStatus()
     {
         if (ConsoleHeading is null) return;
+        RefreshVariablesPane();
         if (SelectedEngine is not { } engine) { ConsoleHeading.Text = EngineBox.Items.Count == 0 ? "CONSOLE · No engine found" : "CONSOLE · Select an engine explicitly"; RunButton.IsEnabled = false; return; }
         var started = _sessions.TryGetValue(engine.Id, out var session) && session.IsRunning;
         ConsoleHeading.Text = engine.Name + " · " + (_executionInProgress ? "running" : started ? "persistent session ready" : "not started");
@@ -508,6 +511,7 @@ public partial class MainWindow : Window
 
     private async void Restart_Click(object sender, RoutedEventArgs e)
     {
+        await WaitForVariableReadAsync();
         if (SelectedEngine is not { } engine || !_sessions.TryGetValue(engine.Id, out var session)) return;
         if (_executionInProgress) { ShowInfo("Stop the running command before restarting its session."); return; }
         if (MessageBox.Show(this, "Restart clears variables, loaded modules and sign-ins in this engine's session. Continue?", "Restart PowerShell session", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
@@ -698,74 +702,17 @@ public partial class MainWindow : Window
         finally { _gitBusy = false; }
     }
 
-    private void PrepareAi_Click(object sender, RoutedEventArgs e)
+    private void ReportAiOutput_Click(object sender, RoutedEventArgs e)
     {
-        var doc = CurrentDocument;
-        if (SelectedEngine is null) { ShowInfo("Select a target PowerShell engine before preparing AI context."); return; }
-        if (doc is null || doc.Editor.SelectionLength == 0) { ShowInfo("Select the code you want to share with the AI provider, then click Preview selected code."); return; }
-        if (doc.Editor.SelectionLength > 60_000) { ShowInfo("Select less than 60,000 characters for one AI request."); return; }
-        if (_aiCancellation is not null) { ShowInfo("Wait for or cancel the current AI request before changing its context."); return; }
-        _aiSnapshot = new(doc, doc.Editor.SelectionStart, doc.Editor.SelectionLength, doc.Editor.SelectedText, doc.Editor.Text, SelectedEngine.Name);
-        AiContextBox.Text = _aiSnapshot.Text;
-        AiScopeText.Text = $"Outgoing code: {doc.DisplayName}, {_aiSnapshot.Length:N0} selected characters. Engine: {_aiSnapshot.Engine}.";
-        AiResponseBox.Clear(); AiReplacementBox.Clear(); _proposedReplacement = null; ApplyAiButton.IsEnabled = false;
-        AiStatusText.Text = "Review this selection and prompt. Nothing has been sent yet.";
-    }
-
-    private async void SendAi_Click(object sender, RoutedEventArgs e)
-    {
-        if (_aiSnapshot is null) { ShowInfo("Preview the selected code first."); return; }
-        if (SelectedEngine is null || !string.Equals(_aiSnapshot.Engine, SelectedEngine.Name, StringComparison.Ordinal)) { ShowInfo("The target engine changed. Preview the selection again before sending."); return; }
-        if (_aiCancellation is not null) return;
-        var key = ApiKeyBox.Password.Trim(); var model = AiModelBox.Text.Trim();
-        if (key.Length == 0 || model.Length == 0) { ShowInfo("Enter an OpenAI API key and a model ID available to your API project."); return; }
-        var action = (AiActionBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Explain selection";
-        var userPrompt = AiPromptBox.Text.Trim();
-        var prompt = action + ". " + (userPrompt.Length == 0 ? "Focus on correctness, compatibility and practical PowerShell behavior." : userPrompt);
-        if (action == "Propose replacement") prompt += " Provide the replacement for the entire selected text in exactly one fenced powershell code block. Explain it separately. Do not execute anything.";
-        else prompt += " Explain your findings; do not propose an executable replacement block unless specifically necessary for the explanation.";
-        _settings.AiModel = model; TrySaveSettings();
-        _aiCancellation = new CancellationTokenSource();
-        SendAiButton.IsEnabled = false; CancelAiButton.IsEnabled = true; ApplyAiButton.IsEnabled = false;
-        _proposedReplacement = null; AiResponseBox.Clear(); AiReplacementBox.Clear();
-        AiStatusText.Text = "Sending the previewed selection and prompt to OpenAI...";
-        var snapshot = _aiSnapshot;
         try
         {
-            var response = await _assistant.ExplainAsync(new AiRequest(prompt, snapshot.Text, snapshot.Engine, model), key, _aiCancellation.Token);
-            if (!ReferenceEquals(_aiSnapshot, snapshot) || _closingApproved) return;
-            AiResponseBox.Text = response.Text;
-            _proposedReplacement = action == "Propose replacement" ? response.ProposedReplacement : null;
-            AiReplacementBox.Text = _proposedReplacement ?? "No complete, unambiguous replacement was returned.";
-            ApplyAiButton.IsEnabled = CanApplyAi();
-            AiStatusText.Text = "Response received. No edits or commands were applied automatically.";
+            using var browser = Process.Start(new ProcessStartInfo(ScriptAssistReportUrl) { UseShellExecute = true });
         }
-        catch (OperationCanceledException) { AiStatusText.Text = "AI request canceled. No edit applied."; }
-        catch (Exception ex) { AiStatusText.Text = ex.Message; }
-        finally { _aiCancellation.Dispose(); _aiCancellation = null; SendAiButton.IsEnabled = true; CancelAiButton.IsEnabled = false; }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            ShowInfo($"Open {ScriptAssistReportUrl} in your browser to report the output.");
+        }
     }
-
-    private bool CanApplyAi() => _aiSnapshot is { } snapshot && _proposedReplacement is not null && _documents.Values.Contains(snapshot.Document) && !(_runPreparation && ReferenceEquals(snapshot.Document, _preparedDocument)) && string.Equals(snapshot.Engine, SelectedEngine?.Name, StringComparison.Ordinal) && string.Equals(snapshot.Document.Editor.Text, snapshot.FullDocumentText, StringComparison.Ordinal);
-
-    private void ApplyAi_Click(object sender, RoutedEventArgs e)
-    {
-        if (!CanApplyAi()) { ShowInfo("The document changed after the request, or the replacement is incomplete. Preview a fresh selection and request a new suggestion."); ApplyAiButton.IsEnabled = false; return; }
-        var snapshot = _aiSnapshot!;
-        var tab = _documents.First(pair => pair.Value == snapshot.Document).Key;
-        DocumentTabs.SelectedItem = tab;
-        snapshot.Document.Editor.Document.Replace(snapshot.Start, snapshot.Length, _proposedReplacement!);
-        snapshot.Document.Editor.Select(snapshot.Start, _proposedReplacement!.Length);
-        _proposedReplacement = null; ApplyAiButton.IsEnabled = false;
-        AiStatusText.Text = "Replacement applied to the editor. Review and save it; nothing was executed.";
-    }
-
-    private void ClearAiPreview()
-    {
-        _aiCancellation?.Cancel(); _aiSnapshot = null; _proposedReplacement = null;
-        AiContextBox.Clear(); AiResponseBox.Clear(); AiReplacementBox.Clear(); ApplyAiButton.IsEnabled = false;
-        AiScopeText.Text = "Select code in an editor tab, then preview it here.";
-    }
-    private void CancelAi_Click(object sender, RoutedEventArgs e) => _aiCancellation?.Cancel();
 
     private async void SaveApiKey_Click(object sender, RoutedEventArgs e)
     {
@@ -780,25 +727,6 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowError("Forget API key", ex); }
     }
 
-    private void Theme_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_ready) return;
-        _settings.Theme = (ThemeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "System";
-        ApplyTheme(); TrySaveSettings();
-    }
-    private void ApplyTheme() { ThemeManager.Apply(_settings.Theme); foreach (var doc in _documents.Values) ApplyEditorTheme(doc); }
-    private void SystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
-    {
-        if (_settings.Theme == "System" && !Dispatcher.HasShutdownStarted) Dispatcher.InvokeAsync(ApplyTheme);
-    }
-    private void ZoomIn_Click(object sender, RoutedEventArgs e) => ChangeFontSize(1);
-    private void ZoomOut_Click(object sender, RoutedEventArgs e) => ChangeFontSize(-1);
-    private void ChangeFontSize(int delta)
-    {
-        _settings.EditorFontSize = Math.Clamp(_settings.EditorFontSize + delta, 10, 28);
-        foreach (var doc in _documents.Values) doc.Editor.FontSize = _settings.EditorFontSize;
-        TrySaveSettings();
-    }
     private void TrySaveSettings() { try { _settings.Save(); } catch (Exception ex) { StatusText.Text = "Settings could not be saved: " + ex.Message; } }
     private void ScheduleRecovery() { _recoveryTimer.Stop(); _recoveryTimer.Start(); }
     private async void RecoveryTimer_Tick(object? sender, EventArgs e) { _recoveryTimer.Stop(); await SaveRecoveryAsync(); }
@@ -810,16 +738,17 @@ public partial class MainWindow : Window
 
     private async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (TryHandleTextZoom(e)) return;
         if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.F5) { e.Handled = true; RunScript_Click(sender, e); }
         else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.F8) { e.Handled = true; RunSelection_Click(sender, e); }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.N) { e.Handled = true; New_Click(sender, e); }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O) { e.Handled = true; OpenFile_Click(sender, e); }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S) { e.Handled = true; Save_Click(sender, e); }
         else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.S) { e.Handled = true; SaveAs_Click(sender, e); }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Space && CurrentDocument?.Editor.IsKeyboardFocusWithin == true) { e.Handled = true; CompleteEditor_Click(sender, e); }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.W && DocumentTabs.SelectedItem is TabItem tab) { e.Handled = true; await CloseDocumentAsync(tab); }
     }
 
-    private void About_Click(object sender, RoutedEventArgs e) => MessageBox.Show(this, "CalShell Studio 0.1 alpha\nby CalCloud\n\nNative editor, separate PowerShell 7 and 5.1 sessions, local/GitHub script workspaces and optional AI review.\n\nThis alpha provides syntax highlighting and search. PowerShell Editor Services completion, debugger, remote-session UI and advanced terminal emulation are planned, not implemented. Use the native-terminal button for interactive terminal applications.\n\nScripts run with your Windows permissions. Stopping execution does not roll back completed changes.", "About CalShell Studio", MessageBoxButton.OK, MessageBoxImage.Information);
     private void Exit_Click(object sender, RoutedEventArgs e) => Close();
 
     private async void Window_Closing(object? sender, CancelEventArgs e)
@@ -842,7 +771,7 @@ public partial class MainWindow : Window
             }
             IsEnabled = false;
             foreach (var pair in _documents.ToArray()) if (!await CloseDocumentAsync(pair.Key)) return;
-            _recoveryTimer.Stop(); _aiCancellation?.Cancel();
+            _recoveryTimer.Stop(); ClearAiPreview(); SelectCompletionEngine(null);
             SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
             await CloseSessionsAsync(); _outputTimer.Stop();
             await _secureStore.SaveRecoveryAsync([]);

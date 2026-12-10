@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.Json;
 using CalShell.Core.AI;
 using CalShell.Core.Git;
 using CalShell.Core.PowerShell;
@@ -7,6 +8,7 @@ using CalShell.Core.PowerShell;
 try
 {
     OfflineChecks();
+    await ScriptAssistChecksAsync();
     if (args.SequenceEqual(new[] { "--offline" }))
     {
         Console.WriteLine("PASS: Offline Git and AI boundary checks.");
@@ -60,6 +62,38 @@ static void OfflineChecks()
     Assert(OpenAiAssistant.ExtractSingleReplacement("Get-Date") is null, "Unstructured AI prose cannot become a replacement");
 }
 
+static async Task ScriptAssistChecksAsync()
+{
+    using var transport = new ScriptAssistTestTransport();
+    using var assistant = new OpenAiAssistant(transport);
+    var draft = new AiRequest("List the files in a folder", "synthetic-private-editor-text", "PowerShell 7", "synthetic-model",
+        Action: AiAction.DraftScript);
+    var response = await assistant.ExplainAsync(draft, "synthetic-api-key");
+    Assert(response.ProposedReplacement?.Trim() == "Get-ChildItem", "A prompt-only request can return a script draft");
+    using (var outer = JsonDocument.Parse(transport.RequestBody))
+    using (var input = JsonDocument.Parse(outer.RootElement.GetProperty("input").GetString()!))
+    {
+        Assert(input.RootElement.GetProperty("selectedSource").ValueKind == JsonValueKind.Null,
+            "A prompt-only draft never sends editor text");
+        Assert(outer.RootElement.GetProperty("tools").GetArrayLength() == 0 &&
+            !outer.RootElement.GetProperty("store").GetBoolean(), "Script Assist requests neither tools nor response storage");
+    }
+
+    var command = draft with { Action = AiAction.DraftCommand };
+    Assert((await assistant.ExplainAsync(command, "synthetic-api-key")).ProposedReplacement == "Get-ChildItem",
+        "A draft command is ready to copy without a trailing line break");
+    transport.Answer = "```powershell\nGet-ChildItem\nGet-Date\n```";
+    Assert((await assistant.ExplainAsync(command, "synthetic-api-key")).ProposedReplacement is null,
+        "Multi-line output is not offered by the Copy command action");
+
+    var replacement = draft with { Action = AiAction.ReplaceSelection, SelectedText = "Get-Item ." };
+    Assert((await assistant.ExplainAsync(replacement, "synthetic-api-key")).ProposedReplacement is not null,
+        "A valid selected-code replacement is available to review");
+    transport.ResponseStatus = "incomplete";
+    Assert((await assistant.ExplainAsync(replacement, "synthetic-api-key")).ProposedReplacement is null,
+        "An incomplete result cannot be applied or copied as suggested code");
+}
+
 static async Task EngineChecksAsync(string executable)
 {
     var legacy = Path.GetFileName(executable).Equals("powershell.exe", StringComparison.OrdinalIgnoreCase);
@@ -68,6 +102,43 @@ static async Task EngineChecksAsync(string executable)
     Directory.CreateDirectory(folder);
     try
     {
+        if (!legacy)
+        {
+            using var worker = new PowerShellCompletion(engine);
+            await worker.WarmUpAsync();
+            const string input = "Get-ChildItem -";
+            var completion = await worker.CompleteAsync(input, input.Length, folder);
+            Assert(completion.Start == input.Length - 1 && completion.Length == 1 &&
+                completion.Items.Any(item => item.Text == "-LiteralPath"), "PowerShell 7 completes parameters with the correct replacement range");
+
+            const string commandPrefix = "Get-ChildI";
+            var command = await worker.CompleteAsync(commandPrefix, commandPrefix.Length, folder);
+            Assert(command.Items.Any(item => item.Text == "Get-ChildItem"), "PowerShell 7 completes cmdlet names");
+
+            const string unsavedText = "Set-Content -LiteralPath 'completion-must-not-run.txt' -Value 'test'\nGet-ChildItem -Li";
+            var fromEditor = await worker.CompleteAsync(unsavedText, unsavedText.Length, folder);
+            Assert(fromEditor.Items.Any(item => item.Text == "-LiteralPath") && !File.Exists(Path.Combine(folder, "completion-must-not-run.txt")),
+                "Completion uses the editor buffer without executing its commands");
+
+            var otherFolder = Directory.CreateDirectory(Path.Combine(folder, "other")).FullName;
+            await File.WriteAllTextAsync(Path.Combine(folder, "cal-completion-fixture.txt"), "");
+            const string relativePath = "Get-Item -LiteralPath ./cal-completion-";
+            var inWorkspace = await worker.CompleteAsync(relativePath, relativePath.Length, folder);
+            var inOtherFolder = await worker.CompleteAsync(relativePath, relativePath.Length, otherFolder);
+            Assert(inWorkspace.Items.Any(item => item.Label == "cal-completion-fixture.txt")
+                && inOtherFolder.Items.All(item => item.Label != "cal-completion-fixture.txt"),
+                "Reused completion resolves relative paths in the current workspace");
+
+            using var canceled = new CancellationTokenSource();
+            var stale = worker.CompleteAsync(input, input.Length, folder, canceled.Token);
+            canceled.Cancel();
+            try { await stale; }
+            catch (OperationCanceledException) when (canceled.IsCancellationRequested) { }
+            var afterCancellation = await worker.CompleteAsync(commandPrefix, commandPrefix.Length, folder);
+            Assert(afterCancellation.Items.Any(item => item.Text == "Get-ChildItem"),
+                "A stale completion request does not interfere with the next response");
+        }
+
         await using var session = new PowerShellSession(engine);
         var output = new ConcurrentQueue<SessionOutput>();
         var prompts = new ConcurrentQueue<PromptRequest>();
@@ -99,13 +170,32 @@ static async Task EngineChecksAsync(string executable)
         var persisted = await RunAsync(session, output, "'STATE:' + $global:calShellSmokeState");
         Assert(persisted.Text.Contains("STATE:persistent-λ"), "Selection state and Unicode persist");
 
+        const string tenantValue = "example-λ'\t$ tenant\n$(throw 'must remain text')";
+        var encodedTenant = Convert.ToBase64String(Encoding.UTF8.GetBytes(tenantValue));
+        while (output.TryDequeue(out _)) { }
+        var variableSet = await session.SetVariableAsync("$Tenant", tenantValue).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert(variableSet.Success && output.IsEmpty, "Setting a variable does not write its value to the console");
+        var variables = await session.GetVariablesAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        Assert(variables.Any(row => string.Equals(row.Name, "tenant", StringComparison.OrdinalIgnoreCase)
+                && row.TextValue == tenantValue && !row.IsPreview)
+            && variables.Any(row => row.Name == "calShellSmokeState" && row.TextValue == "persistent-λ"),
+            "Listing variables reads literal editor and command values from the live session");
+        Assert(output.IsEmpty && !variables.Any(row => row.Name is "PSVersionTable" or "ErrorActionPreference"),
+            "Listing variables omits automatic defaults and keeps values out of the console");
+        var variableFromCommand = await RunAsync(session, output, "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($tenant))");
+        Assert(variableFromCommand.Result.Success && variableFromCommand.Text.Contains(encodedTenant),
+            "The selected engine preserves multiline and script-like variable values as literal text");
+        var protectedChange = await session.SetVariableAsync("$Error", "not an error collection").WaitAsync(TimeSpan.FromSeconds(20));
+        Assert(!protectedChange.Success && protectedChange.Error?.Contains("reserves this variable") == true,
+            "The variable editor protects PowerShell automatic variables");
+
         await using (var other = new PowerShellSession(engine))
         {
             var otherOutput = new ConcurrentQueue<SessionOutput>();
             other.OutputReceived += otherOutput.Enqueue;
             await other.StartAsync(folder).WaitAsync(TimeSpan.FromSeconds(60));
             var isolated = await RunAsync(other, otherOutput,
-                "if (Get-Variable -Name calShellSmokeState -Scope Global -ErrorAction SilentlyContinue) { 'STATE-LEAKED' } else { 'ISOLATED' }");
+                "if ((Get-Variable -Name calShellSmokeState -Scope Global -ErrorAction SilentlyContinue) -or (Get-Variable -Name tenant -Scope Global -ErrorAction SilentlyContinue)) { 'STATE-LEAKED' } else { 'ISOLATED' }");
             Assert(isolated.Text.Contains("ISOLATED") && !isolated.Text.Contains("STATE-LEAKED"), "Independent session state");
         }
 
@@ -125,7 +215,7 @@ static async Task EngineChecksAsync(string executable)
 
         var scriptFile = Path.Combine(folder, "quoted ' script Ω.ps1");
         await File.WriteAllTextAsync(scriptFile,
-            "$global:calShellSavedState = 'file-state'; 'ROOT:' + $PSScriptRoot; 'PATH:' + $PSCommandPath; 'FILE-λ'",
+            "$global:calShellSavedState = 'file-state'; 'ROOT:' + $PSScriptRoot; 'PATH:' + $PSCommandPath; 'FILE-λ'; 'TENANT:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($tenant))",
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         while (output.TryDequeue(out _)) { }
         var savedResult = await session.ExecuteAsync("throw 'unsaved text must not run in file mode'", scriptFile).WaitAsync(TimeSpan.FromSeconds(20));
@@ -133,6 +223,17 @@ static async Task EngineChecksAsync(string executable)
         Assert(savedResult.Success && savedText.Contains("ROOT:" + folder) && savedText.Contains("PATH:" + scriptFile)
             && savedText.Contains("FILE-λ"), "Saved script path, apostrophes, Unicode, and PSScriptRoot");
         Assert((await RunAsync(session, output, "'SAVED:' + $global:calShellSavedState")).Text.Contains("SAVED:file-state"), "Saved file retains ISE-style state");
+        Assert(savedText.Contains("TENANT:" + encodedTenant), "Saved scripts can read a variable set in the session");
+        var replacement = await session.SetVariableAsync("TENANT", "replacement").WaitAsync(TimeSpan.FromSeconds(20));
+        Assert(replacement.Success && (await RunAsync(session, output, "$tenant")).Text.Contains("replacement"),
+            "Variable names are case-insensitive when updating a value");
+        var removal = await session.RemoveVariableAsync("$tenant").WaitAsync(TimeSpan.FromSeconds(20));
+        var remaining = await RunAsync(session, output, "[bool](Get-Variable -Name tenant -Scope Global -ErrorAction SilentlyContinue)");
+        Assert(removal.Success && remaining.Text.Trim() == "False", "Removing a variable clears it from the same session");
+        var afterRemoval = await session.GetVariablesAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        Assert(afterRemoval.Any(row => row.Name == "calShellSavedState" && row.TextValue == "file-state")
+            && !afterRemoval.Any(row => string.Equals(row.Name, "tenant", StringComparison.OrdinalIgnoreCase)),
+            "The list follows saved scripts and removals");
 
         var plain = await RunAsync(session, output, "$reply = Read-Host 'Plain smoke prompt'; 'ANSWER:' + $reply");
         Assert(plain.Result.Success && plain.Text.Contains("ANSWER:synthetic-answer-λ"), "Read-Host prompt response");
@@ -201,4 +302,22 @@ static void Assert(bool condition, string name)
 {
     if (!condition) throw new InvalidOperationException("Assertion failed: " + name);
     Console.WriteLine("PASS: " + name);
+}
+
+sealed class ScriptAssistTestTransport : HttpMessageHandler
+{
+    public string RequestBody { get; private set; } = "";
+    public string Answer { get; set; } = "```powershell\nGet-ChildItem\n```";
+    public string ResponseStatus { get; set; } = "completed";
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        RequestBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+        var body = JsonSerializer.Serialize(new
+        {
+            status = ResponseStatus,
+            output = new[] { new { type = "message", content = new[] { new { type = "output_text", text = Answer } } } }
+        });
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) };
+    }
 }

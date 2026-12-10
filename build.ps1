@@ -5,7 +5,8 @@ param(
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Release',
     [switch]$Msix,
-    [string]$MakeAppxPath
+    [string]$MakeAppxPath,
+    [switch]$AdministratorVmTest
 )
 
 Set-StrictMode -Version Latest
@@ -61,14 +62,15 @@ try {
     Invoke-DotNetChecked -Arguments @('publish', 'src/CalShell.App/CalShell.App.csproj', '-c', $Configuration,
         '-r', 'win-x64', '--self-contained', 'false', '-p:PublishTrimmed=false', '-o', $packageDirectory)
 
-    foreach ($required in @('CalShell.exe', 'Runtime\CalShell.Bridge.ps1', 'Runtime\BridgeHost.cs.txt')) {
+    foreach ($required in @('CalShell.exe', 'Runtime\CalShell.Bridge.ps1', 'Runtime\BridgeHost.cs.txt', 'Runtime\CalShell.Completion.ps1')) {
         if (-not (Test-Path -LiteralPath (Join-Path $packageDirectory $required) -PathType Leaf)) {
             throw ('Published package is incomplete: {0}' -f $required)
         }
     }
     Copy-Item -LiteralPath 'THIRD-PARTY-NOTICES.md', 'LICENSING.md' -Destination $packageDirectory -Force
-    @'
-CalShell Studio 0.1.0-alpha.1 - Windows x64 framework-dependent portable build
+    $appVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $packageDirectory 'CalShell.dll')).Version.ToString(4)
+    $startHere = @'
+CalShell Studio @BUILD_VERSION@ - Windows x64 framework-dependent portable build
 
 Requires .NET 10 Desktop Runtime and a separately installed PowerShell engine.
 Extract the entire ZIP to a local folder. Run CalShell.exe as a standard user.
@@ -80,9 +82,11 @@ Do not weaken your security policy to run it.
 
 Source, validation status and limitations:
 https://github.com/CalCloudSolutions/calshell-studio
-'@ | Set-Content -LiteralPath (Join-Path $packageDirectory 'START-HERE.txt') -Encoding UTF8
+'@
+    $startHere.Replace('@BUILD_VERSION@', $appVersion) |
+        Set-Content -LiteralPath (Join-Path $packageDirectory 'START-HERE.txt') -Encoding UTF8
 
-    $archivePath = Join-Path $PSScriptRoot 'artifacts\CalShellStudio-0.1.0-alpha.1-win-x64-framework-dependent.zip'
+    $archivePath = Join-Path $PSScriptRoot ('artifacts\CalShellStudio-{0}-win-x64-framework-dependent.zip' -f $appVersion)
     Compress-Archive -Path (Join-Path $packageDirectory '*') -DestinationPath $archivePath -Force
     $digest = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
     ('{0}  {1}' -f $digest, [IO.Path]::GetFileName($archivePath)) |
@@ -91,7 +95,7 @@ https://github.com/CalCloudSolutions/calshell-studio
     Write-Host 'Manual Windows UI, Git authentication and live AI validation remain separate checks.'
     if ($Msix) {
         & (Join-Path $PSScriptRoot 'packaging\msix\Build-Msix.ps1') -Configuration $Configuration `
-            -PowerShell7Path $PowerShell7Path -MakeAppxPath $MakeAppxPath
+            -PowerShell7Path $PowerShell7Path -MakeAppxPath $MakeAppxPath -AdministratorVmTest:$AdministratorVmTest
     }
 }
 finally {

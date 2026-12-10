@@ -4,9 +4,9 @@ MSIX development packaging: see [Microsoft Store packaging](docs/msix-packaging.
 
 **A PowerShell workspace by CalCloud.**
 
-A native Windows scripting workbench with separate PowerShell 7 and Windows PowerShell 5.1 sessions, a local script explorer, explicit Git workflows, optional Script Assist, and light, dark, and system appearance.
+A native Windows scripting workbench with separate PowerShell 7 and Windows PowerShell 5.1 sessions, a local script explorer, explicit Git workflows, optional Script Assist, and configurable themes and text size.
 
-**Status: 0.1.0-alpha.1 - foundation implementation.** This is an early development build, not a production-ready replacement for an established PowerShell editor. Check the actual [Windows build results](https://github.com/CalCloudSolutions/calshell-studio/actions) before downloading an artifact. A successful CI build does not replace manual Windows UI and administration-workflow validation.
+**Status: early development.** Check the [Windows build results](https://github.com/CalCloudSolutions/calshell-studio/actions) before downloading an artifact. The package version is displayed in the app header and under **Help > About CalShell Studio**.
 
 ## Design principles
 
@@ -23,16 +23,16 @@ The repository contains the Windows application, execution bridge, Git and OpenA
 
 | Area | Initial implementation target | Follow-on work |
 | --- | --- | --- |
-| Editing | Tabs, open/save, line numbers, PowerShell highlighting, F5/F8 | PSES completion, navigation and diagnostics |
+| Editing | Tabs, open/save, PowerShell highlighting and PowerShell 7 suggestions with Ctrl+Space, F5/F8 | PowerShell Editor Services navigation and diagnostics |
 | Engines | Installed PowerShell 7 and OS-provided Windows PowerShell 5.1 | Additional explicitly configured installations; update UI |
 | Sessions | Persistent variables, output streams, prompts, cancellation and restart | Full terminal/ConPTY support and remoting |
 | Workspace | Local folders, bounded explorer, explicit trust, document recovery | Search, favourites, workspace profiles |
 | Git | Status, diff, explicit stage/commit/fetch/pull/push, HTTPS GitHub clone | Repository picker and pull-request integration |
-| Script Assist | Optional OpenAI selected-code assistance and proposed edits | Approved Azure, Copilot SDK and local-model adapters |
+| Script Assist | Optional OpenAI script and command drafting, selected-code explanation and review, and proposed edits | Approved Azure, Copilot SDK and local-model adapters |
 | Appearance | Light, dark, and system themes | Accessibility audit and UI polish |
 | Distribution | Windows build artifacts | Signed installer, verified updater and stable releases |
 
-The [feature status](docs/feature-status.md), [product specification](docs/product-spec.md), and [roadmap](docs/roadmap.md) distinguish this foundation from the complete target product. Advanced debugging and IntelliSense are not represented as working features in this alpha.
+The [feature status](docs/feature-status.md), [product specification](docs/product-spec.md), and [roadmap](docs/roadmap.md) describe the current feature set and the planned language services.
 
 ## Requirements
 
@@ -44,6 +44,22 @@ The [feature status](docs/feature-status.md), [product specification](docs/produ
 - An OpenAI API account, model ID, and personal API key only if Script Assist is enabled.
 
 PowerShell is deliberately not embedded in the application. Runtime versions can be maintained independently. The latest stable PowerShell release verified during initial planning was 7.7.0 on 2026-12-03; consult the [official releases](https://github.com/PowerShell/PowerShell/releases) for current versions.
+
+## Appearance and Script Assist
+
+Choose **View > Theme** or use the **Appearance** selector. **Terminal Green** pairs green text with dark surfaces. Use **View > Text size** or press **Ctrl++**, **Ctrl+-**, or **Ctrl+0** to enlarge, reduce, or reset text across the editor, console, and app controls.
+
+To connect Script Assist, open the panel and follow **Connect OpenAI**. Create an [OpenAI project API key](https://platform.openai.com/api-keys), check your [API billing](https://platform.openai.com/settings/organization/billing/overview), and enter a [Responses API model ID](https://platform.openai.com/docs/models) available to your project. Paste the key into the masked **API key** field. Choose **Draft command**, describe a task, select **Preview request**, then use **Send preview to OpenAI** when ready.
+
+## Session variables
+
+Select **Variables** beside the engine selector to open the left sidebar. It lists variables from the selected session, including variables created by commands and scripts. Select a row to inspect its value, or enter a name such as `tenant` and choose **Set variable** in a trusted workspace. Reference `$tenant` in the console, an editor selection, or a saved script. Use the same name to replace or remove it. Long text is shown as a preview, and other value types are listed by name. Close the pane to return to Explorer. Separate engines and windows have their own sessions. Restarting a session or changing the workspace clears its variables.
+
+## Administrator scripts
+
+In the portable edition or the administrator VM test package, choose **Open as administrator** and respond to the Windows UAC prompt. The new window displays **Administrator** in its title and status bar. It starts with a separate PowerShell session. Open the script and explicitly trust its workspace in that window before running it. Use **Close administrator window** to return to the original standard session.
+
+The Store candidate runs with standard permissions. Windows CI builds a separate unsigned VM test package with the elevation capability so it can be tested under the existing VM test identity. Microsoft requires approval for that capability in any Store submission. [Microsoft capability documentation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/app-capability-declarations)
 
 ## Build
 

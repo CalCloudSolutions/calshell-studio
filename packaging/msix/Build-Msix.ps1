@@ -3,7 +3,8 @@
 param(
     [ValidateSet('Debug','Release')][string]$Configuration = 'Release',
     [string]$MakeAppxPath,
-    [Parameter(Mandatory = $true)][string]$PowerShell7Path
+    [Parameter(Mandatory = $true)][string]$PowerShell7Path,
+    [switch]$AdministratorVmTest
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -23,6 +24,16 @@ if (-not $MakeAppxPath -or -not [IO.Path]::IsPathRooted($MakeAppxPath) -or
 function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
     & $Executable @Arguments
     if ($LASTEXITCODE -ne 0) { throw ('{0} failed with exit code {1}.' -f [IO.Path]::GetFileName($Executable), $LASTEXITCODE) }
+}
+function Assert-PayloadMatch([string]$Source, [string]$Extracted) {
+    foreach ($file in Get-ChildItem -LiteralPath $Source -Recurse -File) {
+        $relative = $file.FullName.Substring($Source.Length + 1)
+        $extractedPath = Join-Path $Extracted $relative
+        if (-not (Test-Path -LiteralPath $extractedPath -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $extractedPath -Algorithm SHA256).Hash) {
+            throw ('MSIX round-trip changed or omitted payload file: ' + $relative)
+        }
+    }
 }
 Push-Location $repoRoot
 try {
@@ -69,14 +80,7 @@ try {
     Invoke-Checked $MakeAppxPath @('pack','/d',$payload,'/p',$output,'/o','/h','SHA256')
     Invoke-Checked $MakeAppxPath @('unpack','/p',$output,'/d',$unpacked,'/o')
     & (Join-Path $PSScriptRoot 'Test-Msix.ps1') -ManifestPath (Join-Path $unpacked 'AppxManifest.xml') -PackageDirectory $unpacked
-    foreach ($file in Get-ChildItem -LiteralPath $payload -Recurse -File) {
-        $relative = $file.FullName.Substring($payload.Length + 1)
-        $extracted = Join-Path $unpacked $relative
-        if (-not (Test-Path -LiteralPath $extracted -PathType Leaf) -or
-            (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $extracted -Algorithm SHA256).Hash) {
-            throw ('MSIX round-trip changed or omitted payload file: ' + $relative)
-        }
-    }
+    Assert-PayloadMatch $payload $unpacked
 
     # Use the existing harness with Core + bridge files taken from the actual MSIX.
     # The harness runs outside package identity; installed-app behavior remains manual.
@@ -92,6 +96,29 @@ try {
     ('{0}  {1}' -f $hash, [IO.Path]::GetFileName($output)) |
         Set-Content -LiteralPath (Join-Path $repoRoot 'artifacts\MSIX-SHA256SUMS.txt') -Encoding ASCII
     Write-Host ('PASS: unsigned MSIX created, semantically validated, round-trip verified and payload checked against both engines: ' + $output)
+    if ($AdministratorVmTest) {
+        # Only the separate VM package carries the elevation capability and unsigned-test identity.
+        $vmIdentity = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'VMTestIdentity.json') -Raw | ConvertFrom-Json
+        $manifest.Package.Identity.SetAttribute('Name', [string]$vmIdentity.Name)
+        $manifest.Package.Identity.SetAttribute('Publisher', [string]$vmIdentity.Publisher)
+        $capability = $manifest.CreateElement('rescap', 'Capability', $manifest.DocumentElement.GetNamespaceOfPrefix('rescap'))
+        $capability.SetAttribute('Name', 'allowElevation')
+        [void]$manifest.Package.Capabilities.AppendChild($capability)
+        $manifest.Save((Join-Path $payload 'AppxManifest.xml'))
+
+        $vmDirectory = Join-Path $repoRoot 'artifacts\vmtest'
+        New-Item -ItemType Directory -Path $vmDirectory -Force | Out-Null
+        $vmPackage = Join-Path $vmDirectory ('CalShellStudio-' + $manifest.Package.Identity.Version + '-x64-VMTest-unsigned.msix')
+        $vmExtracted = Join-Path $work 'unpacked-vmtest'
+        Invoke-Checked $MakeAppxPath @('pack','/d',$payload,'/p',$vmPackage,'/o','/h','SHA256')
+        Invoke-Checked $MakeAppxPath @('unpack','/p',$vmPackage,'/d',$vmExtracted,'/o')
+        & (Join-Path $PSScriptRoot 'Test-Msix.ps1') -ManifestPath (Join-Path $vmExtracted 'AppxManifest.xml') -PackageDirectory $vmExtracted -AdministratorVmTest
+        Assert-PayloadMatch $payload $vmExtracted
+        $vmHash = (Get-FileHash -LiteralPath $vmPackage -Algorithm SHA256).Hash.ToLowerInvariant()
+        ('{0}  {1}' -f $vmHash, [IO.Path]::GetFileName($vmPackage)) |
+            Set-Content -LiteralPath (Join-Path $vmDirectory 'SHA256SUMS.txt') -Encoding ASCII
+        Write-Host ('PASS: Administrator VM MSIX validated and round-trip verified: ' + $vmPackage)
+    }
     Write-Host 'No package installation, signing, Store upload, release publication or policy change was performed.'
 }
 finally { Pop-Location }

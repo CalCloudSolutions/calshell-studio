@@ -45,7 +45,7 @@ jobs:
 
       - name: Build, test both engines, and package
         shell: pwsh
-        run: .\build.ps1 -PowerShell7Path $env:CALSHELL_TEST_PWSH -Msix
+        run: .\build.ps1 -PowerShell7Path $env:CALSHELL_TEST_PWSH -Msix -AdministratorVmTest
 
       - name: Upload development artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -64,5 +64,15 @@ jobs:
           path: |
             artifacts/*.msix
             artifacts/MSIX-SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload unsigned administrator VM test package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: CalShellStudio-x64-administrator-vmtest
+          path: |
+            artifacts/vmtest/*.msix
+            artifacts/vmtest/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

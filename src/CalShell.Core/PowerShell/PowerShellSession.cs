@@ -4,7 +4,7 @@ using System.Text;
 namespace CalShell.Core.PowerShell;
 
 /// <summary>
-/// Owns one persistent, unelevated PowerShell worker. Separate workers provide engine and
+/// Owns one persistent PowerShell worker running with the app's permissions. Separate workers provide engine and
 /// state separation; they do not sandbox scripts or undo changes made by a script.
 /// </summary>
 public sealed class PowerShellSession : IAsyncDisposable
@@ -119,10 +119,45 @@ public sealed class PowerShellSession : IAsyncDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(script);
         cancellationToken.ThrowIfCancellationRequested();
-        if (_process is null || _process.HasExited || _ready?.Task.IsCompletedSuccessfully != true)
-            throw new InvalidOperationException("This PowerShell session is not running. Select the engine again to start a fresh session.");
         var payload = filePath is null ? script : Path.GetFullPath(filePath);
         if (filePath is not null && !File.Exists(payload)) throw new FileNotFoundException("Save the script before running it.", payload);
+        return await SendExecutionAsync(filePath is null ? "script" : "file", payload, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task<ExecutionResult> SetVariableAsync(string name, string value, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return SendExecutionAsync("set-variable", NormalizeVariableName(name) + "\n" + value, cancellationToken);
+    }
+
+    public Task<ExecutionResult> RemoveVariableAsync(string name, CancellationToken cancellationToken = default) =>
+        SendExecutionAsync("remove-variable", NormalizeVariableName(name), cancellationToken);
+
+    public async Task<IReadOnlyList<SessionVariable>> GetVariablesAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await SendExecutionAsync("list-variables", "", cancellationToken).ConfigureAwait(false);
+        if (!result.Success || result.Variables is null)
+            throw new InvalidOperationException(result.Error ?? "The session variable list could not be read.");
+        return result.Variables;
+    }
+
+    public static string NormalizeVariableName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        name = name.Trim();
+        if (name.StartsWith('$')) name = name[1..];
+        if (name.Length == 0 || !(char.IsLetter(name[0]) || name[0] == '_')
+            || name.Skip(1).Any(character => !(char.IsLetterOrDigit(character) || character == '_')))
+            throw new ArgumentException("Enter a variable name such as tenant or $tenant. Use letters, digits, and underscores.");
+        return name;
+    }
+
+    private async Task<ExecutionResult> SendExecutionAsync(string kind, string payload, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_process is null || _process.HasExited || _ready?.Task.IsCompletedSuccessfully != true)
+            throw new InvalidOperationException("This PowerShell session is not running. Select the engine again to start a fresh session.");
         var completion = new TaskCompletionSource<ExecutionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var id = Guid.NewGuid().ToString("N");
         lock (_state)
@@ -134,7 +169,7 @@ public sealed class PowerShellSession : IAsyncDisposable
         }
         try
         {
-            await SendAsync($"exec\t{id}\t{(filePath is null ? "script" : "file")}\t{Encode(payload)}").ConfigureAwait(false);
+            await SendAsync($"exec\t{id}\t{kind}\t{Encode(payload)}").ConfigureAwait(false);
             using var registration = cancellationToken.Register(() => _ = StopWithoutThrowingAsync());
             return await completion.Task.ConfigureAwait(false);
         }
@@ -245,11 +280,14 @@ public sealed class PowerShellSession : IAsyncDisposable
                                 }
                             }
                             break;
-                        case "complete" when parts.Length == 6:
+                        case "complete" when parts.Length is 6 or 7:
                             lock (_state)
                             {
                                 if (parts[2] == _executionId)
-                                    _execution?.TrySetResult(new ExecutionResult(parts[3] == "1", parts[4] == "1", EmptyToNull(Decode(parts[5]))));
+                                    _execution?.TrySetResult(new ExecutionResult(parts[3] == "1", parts[4] == "1", EmptyToNull(Decode(parts[5])))
+                                    {
+                                        Variables = parts.Length == 7 ? DecodeVariables(parts[6]) : null
+                                    });
                             }
                             break;
                         case "fatal" when parts.Length == 3:
@@ -274,6 +312,14 @@ public sealed class PowerShellSession : IAsyncDisposable
         catch (ObjectDisposedException) { }
         catch (InvalidOperationException) { }
     }
+
+    private static SessionVariable[] DecodeVariables(string payload) =>
+        Decode(payload).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line =>
+        {
+            var fields = line.Split('\t', 3);
+            if (fields.Length != 3) throw new FormatException("Invalid session variable row.");
+            return new SessionVariable(Decode(fields[0]), fields[1] == "-" ? null : Decode(fields[2]), fields[1] == "p");
+        }).OrderBy(variable => variable.Name, StringComparer.OrdinalIgnoreCase).ToArray();
 
     private async Task ReadErrorsAsync(Process process)
     {

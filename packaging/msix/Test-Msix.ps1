@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [string]$ManifestPath = (Join-Path $PSScriptRoot 'Package.appxmanifest'),
-    [string]$PackageDirectory
+    [string]$PackageDirectory,
+    [switch]$AdministratorVmTest
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -10,14 +11,20 @@ function Assert-Package([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }
 }
 $identity = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'StoreIdentity.json') -Raw | ConvertFrom-Json
+if ($AdministratorVmTest) {
+    $vmIdentity = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'VMTestIdentity.json') -Raw | ConvertFrom-Json
+    $identity.Name = $vmIdentity.Name
+    $identity.Publisher = $vmIdentity.Publisher
+    $identity.PackageFamilyName = $vmIdentity.PackageFamilyName
+}
 [xml]$manifest = Get-Content -LiteralPath $ManifestPath -Raw
 $ns = New-Object Xml.XmlNamespaceManager $manifest.NameTable
 $ns.AddNamespace('p', 'http://schemas.microsoft.com/appx/manifest/foundation/windows10')
 $ns.AddNamespace('uap', 'http://schemas.microsoft.com/appx/manifest/uap/windows10')
 $ns.AddNamespace('r', 'http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities')
 $packageId = $manifest.SelectSingleNode('/p:Package/p:Identity', $ns)
-Assert-Package ($packageId.Name -ceq $identity.Name) 'Package Name differs from the supplied Store identity.'
-Assert-Package ($packageId.Publisher -ceq $identity.Publisher) 'Package Publisher differs from the supplied Store identity.'
+Assert-Package ($packageId.Name -ceq $identity.Name) 'Package Name differs from the expected identity.'
+Assert-Package ($packageId.Publisher -ceq $identity.Publisher) 'Package Publisher differs from the expected identity.'
 Assert-Package ($manifest.Package.Properties.PublisherDisplayName -ceq $identity.PublisherDisplayName) 'PublisherDisplayName differs from the supplied Store identity.'
 Assert-Package ($packageId.ProcessorArchitecture -ceq 'x64') 'Only the validated x64 package is supported.'
 $version = [version]$packageId.Version
@@ -27,8 +34,11 @@ $dependencies = $manifest.SelectNodes('/p:Package/p:Dependencies/*', $ns)
 Assert-Package ($dependencies.Count -eq 1 -and $dependencies[0].LocalName -eq 'TargetDeviceFamily' -and
     $dependencies[0].Name -eq 'Windows.Desktop' -and [version]$dependencies[0].MinVersion -ge [version]'10.0.19041.0') 'Expected Windows.Desktop only; this self-contained package has no framework package dependency.'
 $caps = $manifest.SelectNodes('/p:Package/p:Capabilities/*', $ns)
-Assert-Package ($caps.Count -eq 1 -and $caps[0].Name -ceq 'runFullTrust' -and
-    $caps[0].NamespaceURI -eq $ns.LookupNamespace('r')) 'Only the runFullTrust restricted capability is expected.'
+$restrictedNamespace = $ns.LookupNamespace('r')
+$expectedCapabilities = if ($AdministratorVmTest) { 'allowElevation,runFullTrust' } else { 'runFullTrust' }
+$actualCapabilities = ($caps | Where-Object NamespaceURI -eq $restrictedNamespace | ForEach-Object Name | Sort-Object) -join ','
+Assert-Package ($actualCapabilities -ceq $expectedCapabilities -and
+    $caps.Count -eq $expectedCapabilities.Split(',').Count) 'Unexpected package capabilities.'
 $app = $manifest.SelectSingleNode('/p:Package/p:Applications/p:Application', $ns)
 Assert-Package ($app.Executable -ceq 'CalShell.exe' -and $app.Id -ceq 'CalShellStudio' -and
     $app.GetAttribute('RuntimeBehavior', 'http://schemas.microsoft.com/appx/manifest/uap/windows10/10') -eq 'packagedClassicApp' -and
@@ -88,16 +98,18 @@ foreach ($logo in @($manifest.Package.Properties.Logo,
     Assert-Package (Test-Path -LiteralPath (Join-Path $assetRoot $logo) -PathType Leaf) ('Manifest asset missing: ' + $logo)
 }
 if ($PackageDirectory) {
-    foreach ($file in @('CalShell.exe','CalShell.Core.dll','Runtime\CalShell.Bridge.ps1','Runtime\BridgeHost.cs.txt',
+    foreach ($file in @('CalShell.exe','CalShell.dll','CalShell.Core.dll','Runtime\CalShell.Bridge.ps1','Runtime\BridgeHost.cs.txt','Runtime\CalShell.Completion.ps1',
         'coreclr.dll','clrjit.dll','hostfxr.dll','hostpolicy.dll','System.Private.CoreLib.dll','PresentationFramework.dll',
         'THIRD-PARTY-NOTICES.md','LICENSING.md','RuntimeNotices\NETCore-LICENSE.txt','RuntimeNotices\NETCore-THIRD-PARTY-NOTICES.txt',
         'RuntimeNotices\WindowsDesktop-LICENSE.txt')) {
         Assert-Package (Test-Path -LiteralPath (Join-Path $PackageDirectory $file) -PathType Leaf) ('Missing self-contained payload: ' + $file)
     }
+    $assemblyVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $PackageDirectory 'CalShell.dll')).Version
+    Assert-Package ($assemblyVersion -eq $version) 'The version displayed by CalShell must match the MSIX manifest.'
     $config = Get-Content -LiteralPath (Join-Path $PackageDirectory 'CalShell.runtimeconfig.json') -Raw | ConvertFrom-Json
     Assert-Package (@($config.runtimeOptions.includedFrameworks).Count -eq 2 -and
         -not $config.runtimeOptions.PSObject.Properties['framework'] -and -not $config.runtimeOptions.PSObject.Properties['frameworks']) 'The Store payload must be self-contained, with both NETCore and WindowsDesktop runtimes included.'
     Assert-Package (-not (Test-Path -LiteralPath (Join-Path $PackageDirectory 'AppxSignature.p7x'))) 'This milestone must not sign packages.'
 }
-Write-Host ('PASS: Store identity, derived PFN ({0}), manifest contract, logo sizes and requested payload checks.' -f $family)
+Write-Host ('PASS: Package identity, derived PFN ({0}), manifest contract, logo sizes and requested payload checks.' -f $family)
 Write-Host 'This is not an installed-package, Windows App Certification Kit or Microsoft Store certification test.'

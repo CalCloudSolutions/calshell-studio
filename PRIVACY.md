@@ -22,11 +22,13 @@ If you use CalShell’s Git features, the app calls the Git tools installed on y
 
 ## Optional Script Assist
 
-Script Assist sends a request only after you preview a code selection and choose to send it. The request goes directly to the OpenAI API over HTTPS. It includes the selected source text, your instruction, the target PowerShell engine and the model you specified. Your OpenAI API key authenticates the request.
+Script Assist sends a request only after you preview it and choose to send it. The request goes directly to the OpenAI API over HTTPS. It includes your chosen action, instruction, target PowerShell engine and model. Selection-based actions include the source text shown in the preview. Draft script and draft command requests use the instruction without including editor text. Your OpenAI API key authenticates the request.
 
 Share only the code and context needed for your request. Avoid sending personal information, secrets, or confidential material. CalShell asks OpenAI to disable response storage using the API’s `store` setting. OpenAI’s processing, monitoring and retention rules still apply. See [OpenAI’s API data controls](https://developers.openai.com/api/docs/guides/your-data).
 
 You can use the editor and PowerShell features without making a Script Assist request. You decide what text to send each time. For information already sent to GitHub or OpenAI, use the appropriate service’s privacy and account controls.
+
+To report inappropriate Script Assist output, choose **Report inappropriate output** in the app or open the [CalCloud.me contact form](https://calcloud.me/contact). The button opens the form in your browser without attaching your prompt, source code, response, or API key. CalCloud Solutions receives the information you choose to submit and uses it to review and respond to your report. Describe the issue and share only a redacted excerpt if needed.
 
 ## Privacy requests
 

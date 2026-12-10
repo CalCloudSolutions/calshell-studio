@@ -6,12 +6,12 @@ using CalShell.App.Models;
 
 namespace CalShell.App.Services;
 
-internal sealed class SecureLocalStore
+internal sealed class SecureLocalStore(bool administrator = false)
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("CalShell.Studio.v1.local-user");
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private string RecoveryPath => Path.Combine(LocalSettings.DataDirectory, "drafts.dpapi");
-    private string KeyPath => Path.Combine(LocalSettings.DataDirectory, "openai-key.dpapi");
+    private string RecoveryPath => Path.Combine(LocalSettings.DataDirectory, administrator ? "drafts-administrator.dpapi" : "drafts.dpapi");
+    private string KeyPath => Path.Combine(LocalSettings.DataDirectory, administrator ? "openai-key-administrator.dpapi" : "openai-key.dpapi");
 
     public string? ReadApiKey()
     {
@@ -41,15 +41,18 @@ internal sealed class SecureLocalStore
 
     public async Task SaveRecoveryAsync(IReadOnlyList<RecoveryEntry> entries)
     {
-        await _gate.WaitAsync();
+        await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (entries.Count == 0)
+            await Task.Run(async () =>
             {
-                if (File.Exists(RecoveryPath)) File.Delete(RecoveryPath);
-                return;
-            }
-            await WriteProtectedAsync(RecoveryPath, JsonSerializer.SerializeToUtf8Bytes(entries));
+                if (entries.Count == 0)
+                {
+                    if (File.Exists(RecoveryPath)) File.Delete(RecoveryPath);
+                    return;
+                }
+                await WriteProtectedAsync(RecoveryPath, JsonSerializer.SerializeToUtf8Bytes(entries)).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
     }
