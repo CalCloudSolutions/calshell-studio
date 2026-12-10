@@ -39,7 +39,7 @@
       <WrapPanel VerticalAlignment="Center">
         <TextBlock Text="Engine" VerticalAlignment="Center" Margin="5,0,8,0" Foreground="{DynamicResource MutedForeground}" />
         <ComboBox x:Name="EngineBox" MinWidth="235" DisplayMemberPath="Name" SelectionChanged="Engine_Changed" Margin="0,3,9,3" />
-        <Button Content="Variables" Click="Variables_Click" ToolTip="Set or remove variables in the selected PowerShell session." />
+        <Button Content="Variables" Click="Variables_Click" ToolTip="View or edit variables in the selected PowerShell session." />
         <Button x:Name="RunButton" Content="▶  Run script  F5" Style="{StaticResource PrimaryButton}" Click="RunScript_Click" ToolTip="Save and run the active script in the selected engine." />
         <Button Content="Run selection  F8" Click="RunSelection_Click" ToolTip="Runs selected text, or the current line, in the persistent session." />
         <Button x:Name="StopButton" Content="Stop" Click="Stop_Click" IsEnabled="False" />
@@ -128,7 +128,7 @@
           <Grid Grid.Row="1">
             <ListBox x:Name="SessionVariablesList" Background="{DynamicResource PanelBackground}"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Session variables"
-                     SelectionChanged="SessionVariable_SelectionChanged">
+                     ItemContainerStyle="{StaticResource CalShellListRow}" SelectionChanged="SessionVariable_SelectionChanged">
               <ListBox.ItemTemplate>
                 <DataTemplate>
                   <StackPanel>
