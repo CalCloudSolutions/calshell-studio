@@ -51,6 +51,10 @@ Choose **View > Theme** or use the **Appearance** selector. **Terminal Green** p
 
 To connect Script Assist, open the panel and follow **Connect OpenAI**. Create an [OpenAI project API key](https://platform.openai.com/api-keys), check your [API billing](https://platform.openai.com/settings/organization/billing/overview), and enter a [Responses API model ID](https://platform.openai.com/docs/models) available to your project. Paste the key into the masked **API key** field. Choose **Draft command**, describe a task, select **Preview request**, then use **Send preview to OpenAI** when ready.
 
+## Session variables
+
+Use **Variables** beside the engine selector in a trusted workspace. Enter a name such as `tenant` and a literal text value, then choose **Set variable**. Reference `$tenant` in the console, an editor selection, or a saved script. Use the same name to replace or remove it. Separate engine sessions and CalShell windows have their own variables. Restarting a session or changing the workspace clears its variables.
+
 ## Administrator scripts
 
 In the portable edition or the administrator VM test package, choose **Open as administrator** and respond to the Windows UAC prompt. The new window displays **Administrator** in its title and status bar. It starts with a separate PowerShell session. Open the script and explicitly trust its workspace in that window before running it. Use **Close administrator window** to return to the original standard session.

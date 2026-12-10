@@ -170,13 +170,25 @@ static async Task EngineChecksAsync(string executable)
         var persisted = await RunAsync(session, output, "'STATE:' + $global:calShellSmokeState");
         Assert(persisted.Text.Contains("STATE:persistent-λ"), "Selection state and Unicode persist");
 
+        const string tenantValue = "example-λ'\t$ tenant\n$(throw 'must remain text')";
+        var encodedTenant = Convert.ToBase64String(Encoding.UTF8.GetBytes(tenantValue));
+        while (output.TryDequeue(out _)) { }
+        var variableSet = await session.SetVariableAsync("$Tenant", tenantValue).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert(variableSet.Success && output.IsEmpty, "Setting a variable does not write its value to the console");
+        var variableFromCommand = await RunAsync(session, output, "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($tenant))");
+        Assert(variableFromCommand.Result.Success && variableFromCommand.Text.Contains(encodedTenant),
+            "The selected engine preserves multiline and script-like variable values as literal text");
+        var protectedChange = await session.SetVariableAsync("$Error", "not an error collection").WaitAsync(TimeSpan.FromSeconds(20));
+        Assert(!protectedChange.Success && protectedChange.Error?.Contains("reserves this variable") == true,
+            "The variable editor protects PowerShell automatic variables");
+
         await using (var other = new PowerShellSession(engine))
         {
             var otherOutput = new ConcurrentQueue<SessionOutput>();
             other.OutputReceived += otherOutput.Enqueue;
             await other.StartAsync(folder).WaitAsync(TimeSpan.FromSeconds(60));
             var isolated = await RunAsync(other, otherOutput,
-                "if (Get-Variable -Name calShellSmokeState -Scope Global -ErrorAction SilentlyContinue) { 'STATE-LEAKED' } else { 'ISOLATED' }");
+                "if ((Get-Variable -Name calShellSmokeState -Scope Global -ErrorAction SilentlyContinue) -or (Get-Variable -Name tenant -Scope Global -ErrorAction SilentlyContinue)) { 'STATE-LEAKED' } else { 'ISOLATED' }");
             Assert(isolated.Text.Contains("ISOLATED") && !isolated.Text.Contains("STATE-LEAKED"), "Independent session state");
         }
 
@@ -196,7 +208,7 @@ static async Task EngineChecksAsync(string executable)
 
         var scriptFile = Path.Combine(folder, "quoted ' script Ω.ps1");
         await File.WriteAllTextAsync(scriptFile,
-            "$global:calShellSavedState = 'file-state'; 'ROOT:' + $PSScriptRoot; 'PATH:' + $PSCommandPath; 'FILE-λ'",
+            "$global:calShellSavedState = 'file-state'; 'ROOT:' + $PSScriptRoot; 'PATH:' + $PSCommandPath; 'FILE-λ'; 'TENANT:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($tenant))",
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         while (output.TryDequeue(out _)) { }
         var savedResult = await session.ExecuteAsync("throw 'unsaved text must not run in file mode'", scriptFile).WaitAsync(TimeSpan.FromSeconds(20));
@@ -204,6 +216,13 @@ static async Task EngineChecksAsync(string executable)
         Assert(savedResult.Success && savedText.Contains("ROOT:" + folder) && savedText.Contains("PATH:" + scriptFile)
             && savedText.Contains("FILE-λ"), "Saved script path, apostrophes, Unicode, and PSScriptRoot");
         Assert((await RunAsync(session, output, "'SAVED:' + $global:calShellSavedState")).Text.Contains("SAVED:file-state"), "Saved file retains ISE-style state");
+        Assert(savedText.Contains("TENANT:" + encodedTenant), "Saved scripts can read a variable set in the session");
+        var replacement = await session.SetVariableAsync("TENANT", "replacement").WaitAsync(TimeSpan.FromSeconds(20));
+        Assert(replacement.Success && (await RunAsync(session, output, "$tenant")).Text.Contains("replacement"),
+            "Variable names are case-insensitive when updating a value");
+        var removal = await session.RemoveVariableAsync("$tenant").WaitAsync(TimeSpan.FromSeconds(20));
+        var remaining = await RunAsync(session, output, "[bool](Get-Variable -Name tenant -Scope Global -ErrorAction SilentlyContinue)");
+        Assert(removal.Success && remaining.Text.Trim() == "False", "Removing a variable clears it from the same session");
 
         var plain = await RunAsync(session, output, "$reply = Read-Host 'Plain smoke prompt'; 'ANSWER:' + $reply");
         Assert(plain.Result.Success && plain.Text.Contains("ANSWER:synthetic-answer-λ"), "Read-Host prompt response");
