@@ -175,6 +175,13 @@ static async Task EngineChecksAsync(string executable)
         while (output.TryDequeue(out _)) { }
         var variableSet = await session.SetVariableAsync("$Tenant", tenantValue).WaitAsync(TimeSpan.FromSeconds(20));
         Assert(variableSet.Success && output.IsEmpty, "Setting a variable does not write its value to the console");
+        var variables = await session.GetVariablesAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        Assert(variables.Any(row => string.Equals(row.Name, "tenant", StringComparison.OrdinalIgnoreCase)
+                && row.TextValue == tenantValue && !row.IsPreview)
+            && variables.Any(row => row.Name == "calShellSmokeState" && row.TextValue == "persistent-λ"),
+            "Listing variables reads literal editor and command values from the live session");
+        Assert(output.IsEmpty && !variables.Any(row => row.Name is "PSVersionTable" or "ErrorActionPreference"),
+            "Listing variables omits automatic defaults and keeps values out of the console");
         var variableFromCommand = await RunAsync(session, output, "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($tenant))");
         Assert(variableFromCommand.Result.Success && variableFromCommand.Text.Contains(encodedTenant),
             "The selected engine preserves multiline and script-like variable values as literal text");
@@ -223,6 +230,10 @@ static async Task EngineChecksAsync(string executable)
         var removal = await session.RemoveVariableAsync("$tenant").WaitAsync(TimeSpan.FromSeconds(20));
         var remaining = await RunAsync(session, output, "[bool](Get-Variable -Name tenant -Scope Global -ErrorAction SilentlyContinue)");
         Assert(removal.Success && remaining.Text.Trim() == "False", "Removing a variable clears it from the same session");
+        var afterRemoval = await session.GetVariablesAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        Assert(afterRemoval.Any(row => row.Name == "calShellSavedState" && row.TextValue == "file-state")
+            && !afterRemoval.Any(row => string.Equals(row.Name, "tenant", StringComparison.OrdinalIgnoreCase)),
+            "The list follows saved scripts and removals");
 
         var plain = await RunAsync(session, output, "$reply = Read-Host 'Plain smoke prompt'; 'ANSWER:' + $reply");
         Assert(plain.Result.Success && plain.Text.Contains("ANSWER:synthetic-answer-λ"), "Read-Host prompt response");

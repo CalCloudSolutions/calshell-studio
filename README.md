@@ -53,7 +53,7 @@ To connect Script Assist, open the panel and follow **Connect OpenAI**. Create a
 
 ## Session variables
 
-Use **Variables** beside the engine selector in a trusted workspace. Enter a name such as `tenant` and a literal text value, then choose **Set variable**. Reference `$tenant` in the console, an editor selection, or a saved script. Use the same name to replace or remove it. Separate engine sessions and CalShell windows have their own variables. Restarting a session or changing the workspace clears its variables.
+Select **Variables** beside the engine selector to open the left sidebar. It lists variables from the selected session, including variables created by commands and scripts. Select a row to inspect its value, or enter a name such as `tenant` and choose **Set variable** in a trusted workspace. Reference `$tenant` in the console, an editor selection, or a saved script. Use the same name to replace or remove it. Long text is shown as a preview, and other value types are listed by name. Close the pane to return to Explorer. Separate engines and windows have their own sessions. Restarting a session or changing the workspace clears its variables.
 
 ## Administrator scripts
 

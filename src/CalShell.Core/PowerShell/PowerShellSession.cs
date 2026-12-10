@@ -133,6 +133,14 @@ public sealed class PowerShellSession : IAsyncDisposable
     public Task<ExecutionResult> RemoveVariableAsync(string name, CancellationToken cancellationToken = default) =>
         SendExecutionAsync("remove-variable", NormalizeVariableName(name), cancellationToken);
 
+    public async Task<IReadOnlyList<SessionVariable>> GetVariablesAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await SendExecutionAsync("list-variables", "", cancellationToken).ConfigureAwait(false);
+        if (!result.Success || result.Variables is null)
+            throw new InvalidOperationException(result.Error ?? "The session variable list could not be read.");
+        return result.Variables;
+    }
+
     public static string NormalizeVariableName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -272,11 +280,14 @@ public sealed class PowerShellSession : IAsyncDisposable
                                 }
                             }
                             break;
-                        case "complete" when parts.Length == 6:
+                        case "complete" when parts.Length is 6 or 7:
                             lock (_state)
                             {
                                 if (parts[2] == _executionId)
-                                    _execution?.TrySetResult(new ExecutionResult(parts[3] == "1", parts[4] == "1", EmptyToNull(Decode(parts[5]))));
+                                    _execution?.TrySetResult(new ExecutionResult(parts[3] == "1", parts[4] == "1", EmptyToNull(Decode(parts[5])))
+                                    {
+                                        Variables = parts.Length == 7 ? DecodeVariables(parts[6]) : null
+                                    });
                             }
                             break;
                         case "fatal" when parts.Length == 3:
@@ -301,6 +312,14 @@ public sealed class PowerShellSession : IAsyncDisposable
         catch (ObjectDisposedException) { }
         catch (InvalidOperationException) { }
     }
+
+    private static SessionVariable[] DecodeVariables(string payload) =>
+        Decode(payload).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line =>
+        {
+            var fields = line.Split('\t', 3);
+            if (fields.Length != 3) throw new FormatException("Invalid session variable row.");
+            return new SessionVariable(Decode(fields[0]), fields[1] == "-" ? null : Decode(fields[2]), fields[1] == "p");
+        }).OrderBy(variable => variable.Name, StringComparer.OrdinalIgnoreCase).ToArray();
 
     private async Task ReadErrorsAsync(Process process)
     {

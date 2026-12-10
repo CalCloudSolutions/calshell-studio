@@ -19,6 +19,7 @@
       <Style TargetType="CheckBox"><Setter Property="Foreground" Value="{DynamicResource AppForeground}" /><Setter Property="Margin" Value="4,7" /></Style>
       <Style TargetType="GroupBox"><Setter Property="Foreground" Value="{DynamicResource AppForeground}" /><Setter Property="BorderBrush" Value="{DynamicResource AppBorder}" /><Setter Property="Margin" Value="0,8" /><Setter Property="Padding" Value="7" /></Style>
       <Style TargetType="Hyperlink"><Setter Property="Foreground" Value="{DynamicResource AccentBrush}" /></Style>
+      <Style TargetType="Label"><Setter Property="Foreground" Value="{DynamicResource AppForeground}" /><Setter Property="FontSize" Value="{DynamicResource BodyTextSize}" /></Style>
       <Style x:Key="LabelText" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource MutedForeground}" /><Setter Property="Margin" Value="1,8,0,4" /><Setter Property="FontSize" Value="{DynamicResource CaptionTextSize}" /></Style>
     </ResourceDictionary>
   </Application.Resources>

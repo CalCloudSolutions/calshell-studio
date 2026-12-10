@@ -3,22 +3,22 @@
     <ResourceDictionary Source="Dark.xaml" />
   </ResourceDictionary.MergedDictionaries>
   <SolidColorBrush x:Key="AppBackground" Color="#142137" />
-  <SolidColorBrush x:Key="AppForeground" Color="#DCEAFF" />
-  <SolidColorBrush x:Key="MutedForeground" Color="#AFCCEC" />
+  <SolidColorBrush x:Key="AppForeground" Color="#FFF1B8" />
+  <SolidColorBrush x:Key="MutedForeground" Color="#E4D5A1" />
   <SolidColorBrush x:Key="ChromeBackground" Color="#1B2E49" />
   <SolidColorBrush x:Key="PanelBackground" Color="#172943" />
   <SolidColorBrush x:Key="EditorBackground" Color="#0D192A" />
   <SolidColorBrush x:Key="ControlBackground" Color="#223958" />
   <SolidColorBrush x:Key="AppBorder" Color="#46658B" />
   <SolidColorBrush x:Key="ScrollThumbBrush" Color="#7394BA" />
-  <SolidColorBrush x:Key="AccentBrush" Color="#87D8EA" />
+  <SolidColorBrush x:Key="AccentBrush" Color="#FAD87C" />
   <SolidColorBrush x:Key="AccentForeground" Color="#112B47" />
   <SolidColorBrush x:Key="SelectionBrush" Color="#2A4D6D" />
   <SolidColorBrush x:Key="HoverBackground" Color="#294566" />
   <SolidColorBrush x:Key="ExplorerBackground" Color="#182C48" />
   <SolidColorBrush x:Key="FolderForeground" Color="#FFE2A3" />
   <SolidColorBrush x:Key="SyntaxComment" Color="#92B5D3" />
-  <SolidColorBrush x:Key="SyntaxCommand" Color="#84DFF3" />
+  <SolidColorBrush x:Key="SyntaxCommand" Color="#FFE188" />
   <SolidColorBrush x:Key="SyntaxVariable" Color="#D1AEFA" />
   <SolidColorBrush x:Key="SyntaxString" Color="#FFC591" />
 </ResourceDictionary>

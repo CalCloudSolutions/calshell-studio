@@ -313,6 +313,7 @@ public partial class MainWindow : Window
     {
         try
         {
+            await WaitForVariableReadAsync();
             var full = Path.GetFullPath(folder);
             if (!Directory.Exists(full)) throw new DirectoryNotFoundException("The workspace folder does not exist.");
             if (string.Equals(full, _workspace, StringComparison.OrdinalIgnoreCase)) return true;
@@ -390,6 +391,7 @@ public partial class MainWindow : Window
 
     private async Task ExecuteAsync(string script, string? filePath = null, bool preparedScript = false)
     {
+        await WaitForVariableReadAsync();
         if (_closingInProgress) return;
         if (_gitBusy || (_runPreparation && !preparedScript)) { ShowInfo("Wait for the current Git operation or script preparation to finish."); return; }
         if (SelectedEngine is null) { ShowInfo("No supported PowerShell engine is selected."); return; }
@@ -494,6 +496,7 @@ public partial class MainWindow : Window
     private void RefreshSessionStatus()
     {
         if (ConsoleHeading is null) return;
+        RefreshVariablesPane();
         if (SelectedEngine is not { } engine) { ConsoleHeading.Text = EngineBox.Items.Count == 0 ? "CONSOLE · No engine found" : "CONSOLE · Select an engine explicitly"; RunButton.IsEnabled = false; return; }
         var started = _sessions.TryGetValue(engine.Id, out var session) && session.IsRunning;
         ConsoleHeading.Text = engine.Name + " · " + (_executionInProgress ? "running" : started ? "persistent session ready" : "not started");
@@ -508,6 +511,7 @@ public partial class MainWindow : Window
 
     private async void Restart_Click(object sender, RoutedEventArgs e)
     {
+        await WaitForVariableReadAsync();
         if (SelectedEngine is not { } engine || !_sessions.TryGetValue(engine.Id, out var session)) return;
         if (_executionInProgress) { ShowInfo("Stop the running command before restarting its session."); return; }
         if (MessageBox.Show(this, "Restart clears variables, loaded modules and sign-ins in this engine's session. Continue?", "Restart PowerShell session", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
