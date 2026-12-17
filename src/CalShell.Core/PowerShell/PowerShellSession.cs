@@ -170,7 +170,7 @@ public sealed class PowerShellSession : IAsyncDisposable
         try
         {
             await SendAsync($"exec\t{id}\t{kind}\t{Encode(payload)}").ConfigureAwait(false);
-            using var registration = cancellationToken.Register(() => _ = StopWithoutThrowingAsync());
+            using var registration = cancellationToken.Register(() => _ = StopWithoutThrowingAsync(id));
             return await completion.Task.ConfigureAwait(false);
         }
         finally
@@ -187,14 +187,21 @@ public sealed class PowerShellSession : IAsyncDisposable
         }
     }
 
-    public async Task StopAsync()
+    public Task StopAsync() => StopAsync(null);
+
+    private async Task StopAsync(string? expectedId)
     {
         TaskCompletionSource<ExecutionResult>? current;
-        lock (_state) current = _execution;
-        if (current is null || current.Task.IsCompleted) return;
+        string? id;
+        lock (_state)
+        {
+            current = _execution;
+            id = _executionId;
+        }
+        if (current is null || current.Task.IsCompleted || id is null || (expectedId != null && id != expectedId)) return;
         try
         {
-            await SendAsync("stop").ConfigureAwait(false);
+            await SendAsync("stop\t" + id).ConfigureAwait(false);
             await current.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         }
         catch (TimeoutException)
@@ -372,9 +379,9 @@ public sealed class PowerShellSession : IAsyncDisposable
         }
     }
 
-    private async Task StopWithoutThrowingAsync()
+    private async Task StopWithoutThrowingAsync(string? id = null)
     {
-        try { await StopAsync().ConfigureAwait(false); }
+        try { await StopAsync(id).ConfigureAwait(false); }
         catch (ObjectDisposedException) { }
     }
 

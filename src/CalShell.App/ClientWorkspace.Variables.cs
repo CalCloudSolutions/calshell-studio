@@ -4,7 +4,7 @@ using CalShell.Core.PowerShell;
 
 namespace CalShell.App;
 
-public partial class MainWindow
+public partial class ClientWorkspace
 {
     private PowerShellSession? _displayedVariableSession;
     private string? _displayedVariableEngine;

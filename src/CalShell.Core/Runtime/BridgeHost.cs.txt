@@ -34,6 +34,7 @@ namespace CalShell.Bridge
         private static readonly HashSet<string> ConfiguredVariables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static Runspace Session;
         private static PowerShell Active;
+        private static string ExecutionId;
         private static volatile bool StopRequested;
         private static volatile bool Busy;
         private static volatile bool ExitRequested;
@@ -79,7 +80,7 @@ namespace CalShell.Bridge
                                 CompleteInput(parts[2], Decode(parts[4]), parts[3] == "1");
                                 break;
                             case "stop":
-                                RequestStop();
+                                if (parts.Length == 3) RequestStop(parts[2]);
                                 break;
                             case "exit":
                                 RequestStop();
@@ -114,6 +115,7 @@ namespace CalShell.Bridge
                 if (kind != "script" && kind != "file" && kind != "set-variable" && kind != "remove-variable" && kind != "list-variables")
                     throw new InvalidDataException("Invalid execution type.");
                 Busy = true;
+                ExecutionId = id;
                 StopRequested = false;
             }
 
@@ -204,13 +206,22 @@ namespace CalShell.Bridge
 
                     input.Complete();
                     IAsyncResult invocation;
-                    lock (StateLock)
+                    try
                     {
-                        Active = pipeline;
-                        if (StopRequested) throw new PipelineStoppedException();
-                        invocation = pipeline.BeginInvoke<PSObject, PSObject>(input, output);
+                        lock (StateLock)
+                        {
+                            if (StopRequested) throw new PipelineStoppedException();
+                            invocation = pipeline.BeginInvoke<PSObject, PSObject>(input, output);
+                            Active = pipeline;
+                        }
+                        pipeline.EndInvoke(invocation);
                     }
-                    pipeline.EndInvoke(invocation);
+                    finally
+                    {
+                        // Stop can still be unwinding after EndInvoke returns. Keep the
+                        // pipeline alive until the reader has finished using it.
+                        lock (StateLock) Active = null;
+                    }
                     var hadErrors = pipeline.HadErrors || streamErrors != 0;
                     success = !hadErrors && !StopRequested;
                     if (hadErrors) failure = "PowerShell reported one or more errors. See the error stream.";
@@ -303,24 +314,23 @@ namespace CalShell.Bridge
             return rows.ToString();
         }
 
-        private static void RequestStop()
+        private static void RequestStop(string id = null)
         {
-            PowerShell running;
             lock (StateLock)
             {
-                if (!Busy) return;
+                if (!Busy || (id != null && id != ExecutionId)) return;
                 StopRequested = true;
-                running = Active;
-            }
-            CancelInputs();
-            if (running != null)
-                ThreadPool.QueueUserWorkItem(delegate(object state)
+                CancelInputs();
+                // The reader is independent of the pipeline. Serialize stop with
+                // disposal and the next request. The parent bounds a stalled stop.
+                if (Active != null)
                 {
-                    try { running.Stop(); }
+                    try { Active.Stop(); }
                     catch (ObjectDisposedException) { }
                     catch (InvalidOperationException) { }
                     catch (RuntimeException) { }
-                });
+                }
+            }
         }
 
         internal static void RequestExit(int exitCode)
@@ -334,7 +344,11 @@ namespace CalShell.Bridge
             if (StopRequested) throw new PipelineStoppedException();
             var id = Guid.NewGuid().ToString("N");
             var reply = new InputReply();
-            lock (PromptLock) Replies.Add(id, reply);
+            lock (PromptLock)
+            {
+                if (StopRequested) throw new PipelineStoppedException();
+                Replies.Add(id, reply);
+            }
             try
             {
                 Send("prompt", id, secret ? "1" : "0", Encode(message));

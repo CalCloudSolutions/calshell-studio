@@ -19,7 +19,7 @@ using Microsoft.Win32;
 
 namespace CalShell.App;
 
-public partial class MainWindow : Window
+public partial class ClientWorkspace : UserControl
 {
     private const string ScriptAssistReportUrl = "https://calcloud.me/contact";
 
@@ -61,11 +61,21 @@ public partial class MainWindow : Window
         public string Display => $"{Entry.IndexStatus}{Entry.WorkTreeStatus}  {Entry.Path}";
     }
 
-    public MainWindow()
+    private readonly StudioWindow _host;
+    internal ClientProfile Profile { get; private set; }
+    private bool IsCurrent => _host.Active == this;
+    internal bool Busy => _executionInProgress || _runPreparation || _gitBusy || _closingInProgress;
+    internal string Activity => _prompt is not null ? "Input needed" : _executionInProgress ? "Running"
+        : SelectedEngine is { } engine && _sessions.TryGetValue(engine.Id, out var session) && session.IsRunning
+            ? "Ready" : "Idle";
+
+    internal ClientWorkspace(StudioWindow host, ClientProfile profile, LocalSettings settings)
     {
-        _isElevated = WindowsElevation.IsAdministrator();
-        _settings = LocalSettings.Load(_isElevated);
-        _secureStore = new SecureLocalStore(_isElevated);
+        _host = host;
+        Profile = profile;
+        _isElevated = host.Elevated;
+        _settings = settings;
+        _secureStore = new SecureLocalStore(_isElevated, profile.Id);
         InitializeComponent();
         InitializeAppearance();
         InitializeAdministratorMode();
@@ -74,14 +84,7 @@ public partial class MainWindow : Window
         _outputTimer.Start();
     }
 
-    protected override void OnSourceInitialized(EventArgs e)
-    {
-        base.OnSourceInitialized(e);
-        ThemeManager.Apply(_settings.Theme);
-        ApplyTextScale();
-    }
-
-    private async void Window_Loaded(object sender, RoutedEventArgs e)
+    internal void Initialize(IReadOnlyList<PowerShellEngine> engines)
     {
         try
         {
@@ -96,16 +99,15 @@ public partial class MainWindow : Window
             RestoreDrafts();
             if (_documents.Count == 0) AddDocument(ScriptDocument.New(++_untitledSequence));
             RefreshWindowTitle();
-            StatusText.Text = "Finding installed PowerShell engines…";
-            var engines = await Task.Run(() => EngineDiscovery.DiscoverAsync());
-            if (_closingApproved) return;
             EngineBox.ItemsSource = engines;
-            EngineBox.SelectedItem = engines.FirstOrDefault(engine => !engine.IsLegacy);
+            EngineBox.SelectedItem = Profile.EngineId is null ? engines.FirstOrDefault(engine => !engine.IsLegacy)
+                : engines.FirstOrDefault(engine => engine.Id == Profile.EngineId);
             _ready = true;
+            ApplyTextScale();
             SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
             RefreshSessionStatus();
             if (engines.Count == 0) StatusText.Text = "No supported PowerShell engine found. Install PowerShell 7 or enable Windows PowerShell 5.1.";
-            else if (SelectedEngine is null) StatusText.Text = "PowerShell 7 not found. Choose Windows PowerShell 5.1 explicitly, or install PowerShell 7.";
+            else if (SelectedEngine is null) StatusText.Text = "Preferred engine unavailable. Choose an installed engine explicitly.";
             else StatusText.Text = "Ready · open a folder before execution · " + (_isElevated ? "administrator permissions" : "standard user");
         }
         catch (Exception ex) { ShowError("Startup", ex); }
@@ -117,7 +119,7 @@ public partial class MainWindow : Window
         {
             var drafts = _secureStore.ReadRecovery();
             if (drafts.Count == 0) return;
-            if (MessageBox.Show(this, $"Recover {drafts.Count} unsaved script draft(s) from the previous session? Recovery restores text only; no script runs or connections are resumed.", "Recover unsaved drafts", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            if (MessageBox.Show(_host, $"{Profile.Name} - Recover {drafts.Count} unsaved script draft(s) from the previous session? Recovery restores text only; no script runs or connections are resumed.", "Recover unsaved drafts", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             {
                 foreach (var draft in drafts.Take(40)) AddDocument(ScriptDocument.Recover(draft));
             }
@@ -161,7 +163,7 @@ public partial class MainWindow : Window
             if (ReferenceEquals(CurrentDocument, document)) RefreshDocumentStatus();
         };
         RefreshDocumentHeader(tab, document);
-        document.Editor.Focus();
+        if (IsCurrent) document.Editor.Focus();
     }
 
     private void RefreshDocumentHeader(TabItem tab, ScriptDocument document)
@@ -200,7 +202,7 @@ public partial class MainWindow : Window
     private void RefreshWindowTitle()
     {
         var doc = CurrentDocument;
-        Title = (doc is null ? "CalShell Studio" : $"{doc.DisplayName}{(doc.IsDirty ? " *" : "")} - CalShell Studio") + (_isElevated ? " [Administrator]" : "");
+        if (IsCurrent) _host.Title = Profile.Name + " - " + (doc is null ? "CalShell Studio" : $"{doc.DisplayName}{(doc.IsDirty ? " *" : "")} - CalShell Studio") + (_isElevated ? " [Administrator]" : "");
     }
 
     private void New_Click(object sender, RoutedEventArgs e)
@@ -212,7 +214,7 @@ public partial class MainWindow : Window
     private async void OpenFile_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Title = "Open a script or text file", Filter = "PowerShell files|*.ps1;*.psm1;*.psd1;*.ps1xml|All files|*.*", Multiselect = false };
-        if (dialog.ShowDialog(this) == true) await OpenDocumentAsync(dialog.FileName);
+        if (dialog.ShowDialog(_host) == true) await OpenDocumentAsync(dialog.FileName);
     }
 
     private async Task OpenDocumentAsync(string path)
@@ -224,7 +226,7 @@ public partial class MainWindow : Window
             var existing = _documents.FirstOrDefault(pair => string.Equals(pair.Value.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
             if (existing.Key is not null) { DocumentTabs.SelectedItem = existing.Key; return; }
             if (_openingDocuments.Contains(fullPath)) return;
-            if (_documents.Count + _openingDocuments.Count >= 40) { ShowInfo("Close a document before opening another. This alpha supports 40 tabs."); return; }
+            if (_documents.Count + _openingDocuments.Count >= 40) { ShowInfo("Close a document before opening another. Each client supports 40 open documents."); return; }
             _openingDocuments.Add(fullPath);
             pendingPath = fullPath;
             var doc = await ScriptDocument.OpenAsync(fullPath);
@@ -244,7 +246,7 @@ public partial class MainWindow : Window
     {
         if (CurrentDocument is not { FilePath: not null } doc) return;
         if (_runPreparation && ReferenceEquals(doc, _preparedDocument)) { ShowInfo("Wait for this script's execution to finish before reloading it."); return; }
-        if (doc.IsDirty && MessageBox.Show(this, "Discard unsaved editor changes and reload the saved file?", "Reload script", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (doc.IsDirty && MessageBox.Show(_host, "Discard unsaved editor changes and reload the saved file?", "Reload script", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         try
         {
             var replacement = await ScriptDocument.OpenAsync(doc.FilePath);
@@ -267,10 +269,10 @@ public partial class MainWindow : Window
             {
                 var dialog = new SaveFileDialog { Title = "Save PowerShell script", FileName = doc.DisplayName, Filter = "PowerShell script|*.ps1|PowerShell module|*.psm1|PowerShell data|*.psd1|All files|*.*", DefaultExt = ".ps1", AddExtension = true, OverwritePrompt = true };
                 if (SelectedExplorerFolder is { } folder) dialog.InitialDirectory = folder;
-                if (dialog.ShowDialog(this) != true) return false;
+                if (dialog.ShowDialog(_host) != true) return false;
                 path = dialog.FileName;
             }
-            if (await doc.ChangedOnDiskAsync(path) && MessageBox.Show(this, "This file changed or was removed outside CalShell. Overwrite the on-disk file with the editor content?", "External file change", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
+            if (await doc.ChangedOnDiskAsync(path) && MessageBox.Show(_host, "This file changed or was removed outside CalShell. Overwrite the on-disk file with the editor content?", "External file change", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
             await doc.SaveAsync(path);
             await SaveRecoveryAsync();
             StatusText.Text = "Saved " + doc.DisplayName + " · " + doc.EncodingLabel;
@@ -293,7 +295,7 @@ public partial class MainWindow : Window
         if (_runPreparation && ReferenceEquals(doc, _preparedDocument)) { ShowInfo("Stop or finish this script's execution before closing its tab."); return false; }
         if (doc.IsDirty)
         {
-            var answer = MessageBox.Show(this, $"Save changes to {doc.DisplayName}?", "Unsaved script", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            var answer = MessageBox.Show(_host, $"Save changes to {doc.DisplayName}?", "Unsaved script", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
             if (answer == MessageBoxResult.Cancel) return false;
             if (answer == MessageBoxResult.Yes && !await SaveDocumentAsync(doc)) return false;
         }
@@ -306,7 +308,7 @@ public partial class MainWindow : Window
     private async void OpenFolder_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFolderDialog { Title = "Open a script workspace" };
-        if (dialog.ShowDialog(this) == true) await SetWorkspaceAsync(dialog.FolderName);
+        if (dialog.ShowDialog(_host) == true) await SetWorkspaceAsync(dialog.FolderName);
     }
 
     private async Task<bool> SetWorkspaceAsync(string folder, bool initialWorkspaceForSave = false)
@@ -318,12 +320,16 @@ public partial class MainWindow : Window
             if (!Directory.Exists(full)) throw new DirectoryNotFoundException("The workspace folder does not exist.");
             if (string.Equals(full, _workspace, StringComparison.OrdinalIgnoreCase)) return true;
             if (_executionInProgress || (_runPreparation && !(initialWorkspaceForSave && _workspace is null)) || _gitBusy) { ShowInfo("Wait for the current execution or Git operation to finish before changing workspace."); return false; }
-            if (_sessions.Count > 0 && MessageBox.Show(this, "Changing workspace closes the current PowerShell sessions, including their variables, modules and sign-ins. Continue?", "Change workspace", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
+            if (_sessions.Count > 0 && MessageBox.Show(_host, "Changing workspace closes the current PowerShell sessions, including their variables, modules and sign-ins. Continue?", "Change workspace", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
             await CloseSessionsAsync();
             _workspace = full; _workspaceTrusted = false;
+            Profile = Profile with { Folder = full };
+            _host.LayoutChanged();
             CloseEditorCompletion();
             WorkspaceText.Text = "Untrusted workspace: " + full;
-            TrustButton.Content = "Trust workspace"; TrustButton.IsEnabled = true;
+            TrustButton.Content = Profile.Connection is null ? "Trust workspace" : "Trust and connect";
+            TrustButton.IsEnabled = true;
+            StatusText.Text = "Review the folder before trusting this client workspace.";
             GitRepositoryText.Text = "Refresh to inspect this repository after trusting the workspace.";
             _diffGeneration++; GitChangesList.ItemsSource = null; GitDiffBox.Clear(); GitOutputBox.Clear();
             ClearAiPreview();
@@ -337,12 +343,12 @@ public partial class MainWindow : Window
 
     private bool EnsureTrusted()
     {
-        if (_workspace is null) { ShowInfo("Open a folder or save/open a script first. Trust is scoped to that workspace for this window."); return false; }
+        if (_workspace is null) { ShowInfo("Open a folder or save/open a script first. Trust is scoped to that workspace for this client tab."); return false; }
         if (_workspaceTrusted) return true;
-        var answer = MessageBox.Show(this, "Trust this workspace for this window?\n\n" + _workspace + "\n\nThis permits PowerShell execution and Git commands. Scripts run with your Windows permissions. Trust is not a sandbox and does not make downloaded code safe. Existing Windows security policies still apply.", "Trust workspace", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        var answer = MessageBox.Show(_host, $"Trust this workspace for {Profile.Name}?\n\n" + _workspace + "\n\nThis permits PowerShell execution and Git commands. Scripts run with your Windows permissions. Trust is not a sandbox and does not make downloaded code safe. Existing Windows security policies still apply.", "Trust workspace", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes) return false;
         _workspaceTrusted = true;
-        WorkspaceText.Text = "Trusted for this window: " + _workspace;
+        WorkspaceText.Text = "Trusted for this client tab: " + _workspace;
         TrustButton.Content = "Trusted"; TrustButton.IsEnabled = false;
         StatusText.Text = "Workspace trusted · no scripts have been run automatically";
         return true;
@@ -356,7 +362,11 @@ public partial class MainWindow : Window
         return !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
-    private void Trust_Click(object sender, RoutedEventArgs e) => EnsureTrusted();
+    private async void Trust_Click(object sender, RoutedEventArgs e)
+    {
+        if (Profile.Connection is null) EnsureTrusted();
+        else await ConnectAsync();
+    }
 
     private async void RunScript_Click(object sender, RoutedEventArgs e)
     {
@@ -389,21 +399,50 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(code)) await ExecuteAsync(code);
     }
 
-    private async Task ExecuteAsync(string script, string? filePath = null, bool preparedScript = false)
+    private async Task ExecuteAsync(string script, string? filePath = null, bool preparedScript = false, bool connect = false)
     {
         await WaitForVariableReadAsync();
         if (_closingInProgress) return;
         if (_gitBusy || (_runPreparation && !preparedScript)) { ShowInfo("Wait for the current Git operation or script preparation to finish."); return; }
         if (SelectedEngine is null) { ShowInfo("No supported PowerShell engine is selected."); return; }
+        if (Profile.Connection is not null && !connect && !HasConnection)
+        {
+            ShowInfo("Select Connect to verify this client's Microsoft tenant before running code.");
+            return;
+        }
         if (!EnsureTrusted()) return;
         if (!await _executionGate.WaitAsync(0)) { ShowInfo("A command is already running. Stop it or wait for completion."); return; }
+        _stopRequested = false;
+        StopButton.IsEnabled = true;
         _executionInProgress = true;
+        _host.UpdateTab(this);
         EngineBox.IsEnabled = false;
         try
         {
             var session = await GetSessionAsync();
             _activeExecutionSession = session;
-            StopButton.IsEnabled = true;
+            if (_closingInProgress || _stopRequested) return;
+            if (Profile.Connection is { } target)
+            {
+                if (!connect && !HasConnection) { ShowInfo("Reconnect this client before running code."); return; }
+                if (connect) AppendOutput(session.Engine.Id, "Host", $"Connecting {Profile.Name} to tenant {target.Tenant:D}…");
+                var check = await session.ExecuteAsync(target.Script(connect));
+                if (!check.Success || check.WasStopped)
+                {
+                    AppendOutput(session.Engine.Id, "Host", "Microsoft context check failed or stopped. No user command ran. Reconnect to try again.");
+                    _connections.Remove(session);
+                    _sessions.Remove(session.Engine.Id);
+                    await session.DisposeAsync();
+                    return;
+                }
+                if (connect)
+                {
+                    _connections.Add(session);
+                    AppendOutput(session.Engine.Id, "Host", $"Verified Microsoft context for {target.Tenant:D}.");
+                    return;
+                }
+                if (_closingInProgress || _stopRequested) return;
+            }
             AppendOutput(session.Engine.Id, "Host", filePath is null ? "Running selection or console input." : "Running " + Path.GetFileName(filePath));
             RefreshSessionStatus();
             var result = await session.ExecuteAsync(script, filePath);
@@ -413,6 +452,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowError("PowerShell execution", ex); }
         finally
         {
+            ClearPrompt();
             _activeExecutionSession = null; _executionInProgress = false;
             EngineBox.IsEnabled = true; StopButton.IsEnabled = false;
             _executionGate.Release(); RefreshSessionStatus();
@@ -425,18 +465,18 @@ public partial class MainWindow : Window
         await _sessionGate.WaitAsync();
         try
         {
-            if (_sessions.TryGetValue(engine.Id, out var existing)) { await existing.StartAsync(_workspace!); return existing; }
+            if (_sessions.TryGetValue(engine.Id, out var existing))
+            {
+                if (existing.IsRunning) return existing;
+                _connections.Remove(existing);
+                _sessions.Remove(engine.Id);
+                await existing.DisposeAsync();
+            }
             var session = new PowerShellSession(engine);
             session.OutputReceived += output => QueueOutput(engine.Id, output.Stream, output.Text);
             session.PromptRequested += request =>
             {
-                if (!Dispatcher.HasShutdownStarted) Dispatcher.InvokeAsync(async () =>
-                {
-                    var dialog = new TextEntryWindow("PowerShell input", request.Message, request.IsSecret) { Owner = this };
-                    var accepted = dialog.ShowDialog() == true;
-                    try { await session.SendInputAsync(request.Id, accepted ? dialog.Response : "", !accepted); }
-                    catch (Exception ex) { AppendOutput(engine.Id, "Error", ex.Message); }
-                });
+                if (!Dispatcher.HasShutdownStarted) Dispatcher.InvokeAsync(() => ShowPrompt(session, request));
             };
             try { await session.StartAsync(_workspace!); }
             catch { await session.DisposeAsync(); throw; }
@@ -468,7 +508,7 @@ public partial class MainWindow : Window
         {
             AppendOutput(engine.Id, "Warning", "The editor limited high-volume output to stay responsive. Use a native terminal or explicitly export script results when full output is required.", false); changed = true;
         }
-        if (changed && SelectedEngine is { } active && _consoleBuffers.TryGetValue(active.Id, out var buffer))
+        if (IsCurrent && changed && SelectedEngine is { } active && _consoleBuffers.TryGetValue(active.Id, out var buffer))
         {
             ConsoleOutputBox.Text = buffer.ToString(); ConsoleOutputBox.ScrollToEnd();
         }
@@ -481,13 +521,18 @@ public partial class MainWindow : Window
         buffer.Append(text);
         if (!text.EndsWith('\n')) buffer.AppendLine();
         if (buffer.Length > 500_000) buffer.Remove(0, buffer.Length - 350_000);
-        if (refresh && SelectedEngine?.Id == engineId) { ConsoleOutputBox.Text = buffer.ToString(); ConsoleOutputBox.ScrollToEnd(); }
+        if (IsCurrent && refresh && SelectedEngine?.Id == engineId) { ConsoleOutputBox.Text = buffer.ToString(); ConsoleOutputBox.ScrollToEnd(); }
     }
 
     private void Engine_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (ConsoleOutputBox is null || !ReferenceEquals(e.Source, EngineBox)) return;
         SelectCompletionEngine(SelectedEngine);
+        if (_ready && SelectedEngine is { } selected)
+        {
+            Profile = Profile with { EngineId = selected.Id };
+            _host.LayoutChanged();
+        }
         if (_aiPreview is not null && !string.Equals(_aiPreview.Request.Engine, SelectedEngine?.Name, StringComparison.Ordinal)) ClearAiPreview();
         ConsoleOutputBox.Text = SelectedEngine is { } engine && _consoleBuffers.TryGetValue(engine.Id, out var buffer) ? buffer.ToString() : "";
         RefreshSessionStatus();
@@ -496,6 +541,8 @@ public partial class MainWindow : Window
     private void RefreshSessionStatus()
     {
         if (ConsoleHeading is null) return;
+        UpdateTarget();
+        _host.UpdateTab(this);
         RefreshVariablesPane();
         if (SelectedEngine is not { } engine) { ConsoleHeading.Text = EngineBox.Items.Count == 0 ? "CONSOLE · No engine found" : "CONSOLE · Select an engine explicitly"; RunButton.IsEnabled = false; return; }
         var started = _sessions.TryGetValue(engine.Id, out var session) && session.IsRunning;
@@ -505,6 +552,7 @@ public partial class MainWindow : Window
 
     private async void Stop_Click(object sender, RoutedEventArgs e)
     {
+        _stopRequested = true;
         try { if (_activeExecutionSession is { } session) await session.StopAsync(); }
         catch (Exception ex) { ShowError("Stop execution", ex); }
     }
@@ -514,10 +562,12 @@ public partial class MainWindow : Window
         await WaitForVariableReadAsync();
         if (SelectedEngine is not { } engine || !_sessions.TryGetValue(engine.Id, out var session)) return;
         if (_executionInProgress) { ShowInfo("Stop the running command before restarting its session."); return; }
-        if (MessageBox.Show(this, "Restart clears variables, loaded modules and sign-ins in this engine's session. Continue?", "Restart PowerShell session", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(_host, "Restart clears variables, loaded modules and sign-ins in this engine's session. Continue?", "Restart PowerShell session", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         try
         {
-            await session.DisposeAsync(); _sessions.Remove(engine.Id);
+            _connections.Remove(session);
+            _sessions.Remove(engine.Id);
+            await session.DisposeAsync();
             AppendOutput(engine.Id, "Host", "Previous session closed. A new session will start on the next run.");
             RefreshSessionStatus();
         }
@@ -527,6 +577,9 @@ public partial class MainWindow : Window
     private void Terminal_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedEngine is not { } engine || !EnsureTrusted()) return;
+        if (Profile.Connection is not null && MessageBox.Show(_host,
+            "The native terminal is separate. It does not inherit this tab's connection or tenant checks. Open it anyway?",
+            Profile.Name + " - Native terminal", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try
         {
             var start = new ProcessStartInfo(engine.ExecutablePath) { UseShellExecute = true, WorkingDirectory = _workspace! };
@@ -548,6 +601,11 @@ public partial class MainWindow : Window
         var text = ConsoleInputBox.Text;
         if (string.IsNullOrWhiteSpace(text)) return;
         if (_executionInProgress) { ShowInfo("Wait for the current command or stop it first."); return; }
+        if (Profile.Connection is not null && !HasConnection)
+        {
+            ShowInfo("Connect this client first. Your command is still in the input box.");
+            return;
+        }
         ConsoleInputBox.Clear();
         await ExecuteAsync(text);
     }
@@ -564,6 +622,7 @@ public partial class MainWindow : Window
         {
             try { await session.DisposeAsync(); } catch { }
         }
+        _connections.Clear();
         _sessions.Clear();
         while (_pendingOutput.TryDequeue(out _)) Interlocked.Decrement(ref _pendingOutputCount);
         _consoleBuffers.Clear(); ConsoleOutputBox.Clear();
@@ -590,10 +649,10 @@ public partial class MainWindow : Window
     {
         if (_gitBusy || _executionInProgress || _runPreparation) { ShowInfo("Wait for the current execution or Git operation to finish."); return; }
         if (!EnsureTrusted()) return;
-        _gitBusy = true;
+        _gitBusy = true; _host.UpdateTab(this);
         try { await LoadGitStatusAsync(_workspace!); }
         catch (Exception ex) { ShowError("Git status", ex); }
-        finally { _gitBusy = false; }
+        finally { _gitBusy = false; _host.UpdateTab(this); }
     }
 
     private async Task LoadGitStatusAsync(string workspace)
@@ -635,7 +694,7 @@ public partial class MainWindow : Window
         if (_closingInProgress) return;
         if (_gitBusy || _executionInProgress || _runPreparation) { ShowInfo("Wait for the current execution or Git operation to finish."); return; }
         if (!EnsureTrusted()) return;
-        _gitBusy = true; StatusText.Text = label + "...";
+        _gitBusy = true; _host.UpdateTab(this); StatusText.Text = label + "...";
         try
         {
             var result = await operation(_workspace!);
@@ -644,7 +703,7 @@ public partial class MainWindow : Window
             StatusText.Text = label + (result.Success ? " completed" : " failed");
         }
         catch (Exception ex) { ShowError(label, ex); }
-        finally { _gitBusy = false; }
+        finally { _gitBusy = false; _host.UpdateTab(this); }
     }
 
     private async void Stage_Click(object sender, RoutedEventArgs e)
@@ -671,7 +730,7 @@ public partial class MainWindow : Window
     private async void Clone_Click(object sender, RoutedEventArgs e)
     {
         if (_gitBusy || _executionInProgress || _runPreparation) { ShowInfo("Wait for current operations to finish before cloning."); return; }
-        var urlDialog = new TextEntryWindow("Clone GitHub repository", "Enter the HTTPS URL of a GitHub repository. Authentication uses your installed Git credential manager. Do not put tokens in the URL.", initialValue: "https://github.com/", acceptLabel: "Choose destination") { Owner = this };
+        var urlDialog = new TextEntryWindow("Clone GitHub repository", "Enter the HTTPS URL of a GitHub repository. Authentication uses your installed Git credential manager. Do not put tokens in the URL.", initialValue: "https://github.com/", acceptLabel: "Choose destination") { Owner = _host };
         if (urlDialog.ShowDialog() != true) return;
         var url = urlDialog.Response.Trim();
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https" || !string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrEmpty(uri.UserInfo)) { ShowInfo("Use an HTTPS github.com repository URL without embedded credentials."); return; }
@@ -679,11 +738,11 @@ public partial class MainWindow : Window
         if (name.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
         if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { ShowInfo("The repository name is not valid for a local folder."); return; }
         var folderDialog = new OpenFolderDialog { Title = "Choose parent folder for the clone" };
-        if (folderDialog.ShowDialog(this) != true) return;
+        if (folderDialog.ShowDialog(_host) != true) return;
         var destination = Path.Combine(folderDialog.FolderName, name);
         if (Directory.Exists(destination) || File.Exists(destination)) { ShowInfo("The destination already exists. Choose a different parent folder; no existing files will be overwritten."); return; }
-        if (MessageBox.Show(this, "Trust this destination for the Git clone operation?\n\n" + url + "\n→ " + destination + "\n\nNo script will be executed. Opening the cloned folder will require its own execution trust decision.", "Clone repository", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        _gitBusy = true;
+        if (MessageBox.Show(_host, "Trust this destination for the Git clone operation?\n\n" + url + "\n→ " + destination + "\n\nNo script will be executed. Opening the cloned folder will require its own execution trust decision.", "Clone repository", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        _gitBusy = true; _host.UpdateTab(this);
         try
         {
             StatusText.Text = "Cloning repository...";
@@ -699,7 +758,7 @@ public partial class MainWindow : Window
             else StatusText.Text = "Clone failed. Check the Git panel.";
         }
         catch (Exception ex) { ShowError("Clone repository", ex); }
-        finally { _gitBusy = false; }
+        finally { _gitBusy = false; _host.UpdateTab(this); }
     }
 
     private void ReportAiOutput_Click(object sender, RoutedEventArgs e)
@@ -723,7 +782,7 @@ public partial class MainWindow : Window
 
     private void ForgetApiKey_Click(object sender, RoutedEventArgs e)
     {
-        try { _secureStore.ForgetApiKey(); ApiKeyBox.Clear(); KeyStatusText.Text = "Saved key removed from this PC."; }
+        try { _secureStore.ForgetApiKey(); _host.ClearKeys(); }
         catch (Exception ex) { ShowError("Forget API key", ex); }
     }
 
@@ -736,7 +795,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { StatusText.Text = "Unsaved-draft recovery could not be updated: " + ex.Message; }
     }
 
-    private async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    internal async void HandleKey(object sender, KeyEventArgs e)
     {
         if (TryHandleTextZoom(e)) return;
         if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.F5) { e.Handled = true; RunScript_Click(sender, e); }
@@ -749,43 +808,12 @@ public partial class MainWindow : Window
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.W && DocumentTabs.SelectedItem is TabItem tab) { e.Handled = true; await CloseDocumentAsync(tab); }
     }
 
-    private void Exit_Click(object sender, RoutedEventArgs e) => Close();
+    private void Exit_Click(object sender, RoutedEventArgs e) => _host.Close();
 
-    private async void Window_Closing(object? sender, CancelEventArgs e)
-    {
-        if (_closingApproved) return;
-        e.Cancel = true;
-        if (_closingInProgress) return;
-        if (_gitBusy) { ShowInfo("A Git operation is still running. Wait for it to finish before closing this alpha."); return; }
-        if (_runPreparation && !_executionInProgress) { ShowInfo("Finish or cancel the script save/preparation before closing."); return; }
-        _closingInProgress = true;
-        try
-        {
-            if (_executionInProgress)
-            {
-                if (MessageBox.Show(this, "A PowerShell command is running. Closing terminates its session but cannot undo completed changes. Close anyway?", "Execution in progress", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-                if (_activeExecutionSession is { } running) await running.StopAsync();
-                // Await the app-level execution guard so F5 releases its read-only editor state.
-                await _executionGate.WaitAsync(); _executionGate.Release();
-                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
-            }
-            IsEnabled = false;
-            foreach (var pair in _documents.ToArray()) if (!await CloseDocumentAsync(pair.Key)) return;
-            _recoveryTimer.Stop(); ClearAiPreview(); SelectCompletionEngine(null);
-            SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
-            await CloseSessionsAsync(); _outputTimer.Stop();
-            await _secureStore.SaveRecoveryAsync([]);
-            _assistant.Dispose(); TrySaveSettings();
-            _closingApproved = true; Close();
-        }
-        catch (Exception ex) { ShowError("Close application", ex); }
-        finally { _closingInProgress = false; if (!_closingApproved) IsEnabled = true; }
-    }
-
-    private void ShowInfo(string message) => MessageBox.Show(this, message, "CalShell Studio", MessageBoxButton.OK, MessageBoxImage.Information);
+    private void ShowInfo(string message) => MessageBox.Show(_host, message, Profile.Name + " - CalShell Studio", MessageBoxButton.OK, MessageBoxImage.Information);
     private void ShowError(string operation, Exception ex)
     {
         StatusText.Text = operation + " failed.";
-        MessageBox.Show(this, ex.Message, operation, MessageBoxButton.OK, MessageBoxImage.Error);
+        MessageBox.Show(_host, ex.Message, Profile.Name + " - " + operation, MessageBoxButton.OK, MessageBoxImage.Error);
     }
 }

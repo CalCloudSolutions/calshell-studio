@@ -7,7 +7,7 @@ using CalShell.Core.AI;
 
 namespace CalShell.App;
 
-public partial class MainWindow
+public partial class ClientWorkspace
 {
     private void OpenAiSetupLink(object sender, RequestNavigateEventArgs e)
     {

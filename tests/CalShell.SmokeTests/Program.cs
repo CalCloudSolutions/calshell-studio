@@ -31,6 +31,24 @@ catch (Exception error)
 
 static void OfflineChecks()
 {
+    var tenant = Guid.NewGuid();
+    var target = new ClientConnection(tenant, Guid.NewGuid(), true);
+    var first = new ClientProfile(Guid.Empty, "Client A", @"C:\Scripts", "pwsh", target);
+    var second = new ClientProfile(Guid.NewGuid(), "Client B");
+    var layout = new ClientLayout(second.Id, [first, second]);
+    var saved = JsonSerializer.Serialize(layout);
+    var restored = JsonSerializer.Deserialize<ClientLayout>(saved)!;
+    Assert(restored.IsValid() && restored.Active == second.Id && restored.Tabs.SequenceEqual(layout.Tabs),
+        "Saved client order, selected tab, engine, folder and Microsoft targets round trip");
+    Assert(!new ClientLayout(first.Id, [first, second with { Name = "client a" }]).IsValid()
+        && !new ClientLayout(first.Id, [first, first with { Name = "Other" }]).IsValid()
+        && !ClientProfile.ValidName(" ") && !ClientProfile.ValidName("A\nB"), "Reject ambiguous client names and identities");
+    Assert(!new ClientConnection(Guid.Empty, null, true).Valid && !new ClientConnection(tenant, null, false).Valid
+        && !new ClientConnection(tenant, Guid.Empty, true).Valid, "Reject missing and empty Microsoft identifiers");
+    Assert(!target.Script(false).Contains("Connect-") && target.Script(true).Contains("-ContextScope Process")
+        && target.Script(true).Contains("-Scope Process") && target.Script(true).Contains("-Scopes 'User.Read'"),
+        "Connection checks do not sign in and connection requests are process scoped");
+
     var status = GitService.ParsePorcelain("## main...origin/main\0R  new name.ps1\0old name.ps1\0?? line\nbreak.ps1\0 M unchanged name.ps1\0");
     Assert(status.Branch == "main", "Git branch parsing");
     Assert(status.Entries.Count == 3, "Git NUL record parsing");
@@ -197,6 +215,38 @@ static async Task EngineChecksAsync(string executable)
             var isolated = await RunAsync(other, otherOutput,
                 "if ((Get-Variable -Name calShellSmokeState -Scope Global -ErrorAction SilentlyContinue) -or (Get-Variable -Name tenant -Scope Global -ErrorAction SilentlyContinue)) { 'STATE-LEAKED' } else { 'ISOLATED' }");
             Assert(isolated.Text.Contains("ISOLATED") && !isolated.Text.Contains("STATE-LEAKED"), "Independent session state");
+
+            var pidA = await RunAsync(session, output, "$PID");
+            var pidB = await RunAsync(other, otherOutput, "$PID");
+            Assert(int.TryParse(pidA.Text.Trim(), out var a) && int.TryParse(pidB.Text.Trim(), out var b) && a != b,
+                "Two client sessions on the same engine use different processes");
+            Assert((await other.SetVariableAsync("tenant", "client-b")).Success, "Set second client's tenant");
+            var background = other.ExecuteAsync("'B-RUNNING'; Start-Sleep -Seconds 45; 'B-FINISHED'");
+            await WaitUntilAsync(() => otherOutput.Any(entry => entry.Text.Contains("B-RUNNING")), TimeSpan.FromSeconds(10));
+            var concurrent = await RunAsync(session, output, "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($tenant))");
+            Assert(other.IsBusy && concurrent.Result.Success && concurrent.Text.Contains(encodedTenant)
+                && !concurrent.Text.Contains("B-RUNNING"), "Client A executes while B is running with independent variables and output");
+            await other.StopAsync();
+            Assert((await background.WaitAsync(TimeSpan.FromSeconds(10))).WasStopped
+                && !otherOutput.Any(entry => entry.Text.Contains("B-FINISHED")), "Client B stops independently");
+            Assert((await RunAsync(other, otherOutput, "$tenant")).Text.Trim() == "client-b"
+                && (await RunAsync(session, output, "$PID")).Text == pidA.Text, "Stopping B preserves A and both sessions");
+            // A background tab can be waiting on input when the user stops or closes it.
+            // Reuse immediately to exercise the stop/dispose boundary.
+            var waiting = new ConcurrentQueue<PromptRequest>();
+            other.PromptRequested += waiting.Enqueue;
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                var pending = other.ExecuteAsync("Read-Host 'Background input'");
+                await WaitUntilAsync(() => !waiting.IsEmpty, TimeSpan.FromSeconds(10));
+                waiting.Clear();
+                await other.StopAsync();
+                var interrupted = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+                var after = await RunAsync(other, otherOutput, "$tenant");
+                Assert(interrupted.WasStopped && after.Result.Success && after.Text.Trim() == "client-b",
+                    "Stopping background input preserves client B for immediate reuse");
+            }
+            await CheckClientTargetsAsync(other, otherOutput);
         }
 
         var streams = await RunAsync(session, output,
@@ -259,11 +309,15 @@ static async Task EngineChecksAsync(string executable)
         Assert((await RunAsync(session, output, "'AFTER-STOP:' + $global:calShellSmokeState")).Text.Contains("AFTER-STOP:persistent-λ"),
             "Cooperative stop keeps the session usable");
 
-        using (var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(600)))
+        using (var cancellation = new CancellationTokenSource())
         {
-            var cancelled = await session.ExecuteAsync("Start-Sleep -Seconds 30", cancellationToken: cancellation.Token)
-                .WaitAsync(TimeSpan.FromSeconds(10));
-            Assert(cancelled.WasStopped, "CancellationToken stops execution");
+            var cancellable = session.ExecuteAsync("'CANCEL-READY'; Start-Sleep -Seconds 30; 'CANCEL-MISSED'",
+                cancellationToken: cancellation.Token);
+            await WaitUntilAsync(() => output.Any(entry => entry.Text.Contains("CANCEL-READY")), TimeSpan.FromSeconds(10));
+            cancellation.Cancel();
+            var cancelled = await cancellable.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert(cancelled.WasStopped && !output.Any(entry => entry.Text.Contains("CANCEL-MISSED")),
+                "CancellationToken stops execution");
         }
 
         var rawConsole = await RunAsync(session, output, "$Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown')");
@@ -277,6 +331,42 @@ static async Task EngineChecksAsync(string executable)
         catch (IOException) { Console.Error.WriteLine("Could not remove synthetic smoke fixture: " + folder); }
         catch (UnauthorizedAccessException) { Console.Error.WriteLine("Could not remove synthetic smoke fixture: " + folder); }
     }
+}
+
+static async Task CheckClientTargetsAsync(PowerShellSession session, ConcurrentQueue<SessionOutput> output)
+{
+    // Bind to synthetic module names so a failed setup can never sign into a real account.
+    var setup = await RunAsync(session, output, """
+        New-Module -Name CalShellSyntheticAzure -ScriptBlock {
+            function Disable-AzContextAutosave { param($Scope) if ($Scope -ne 'Process') { throw 'scope' } }
+            function Connect-AzAccount {
+                param($Tenant, $Subscription, $Scope, [switch]$SkipContextPopulation)
+                if ($Scope -ne 'Process') { throw 'scope' }
+                $script:context = @{Tenant=@{Id=$Tenant}; Subscription=@{Id=$Subscription}}
+            }
+            function Get-AzContext { $script:context }
+        } | Import-Module -Global
+        New-Module -Name CalShellSyntheticGraph -ScriptBlock {
+            function Connect-MgGraph {
+                param($TenantId, $ContextScope, $Scopes, [switch]$NoWelcome)
+                if ($Scopes -ne 'User.Read') { throw 'scope' }
+                $script:context = @{TenantId=$TenantId; ContextScope=$ContextScope}
+            }
+            function Get-MgContext { $script:context }
+        } | Import-Module -Global
+        """);
+    Assert(setup.Result.Success, "Prepare offline Microsoft context fixtures");
+    async Task<bool> Check(ClientConnection target, bool connect = false)
+    {
+        var script = target.Script(connect).Replace(@"Az.Accounts\", @"CalShellSyntheticAzure\")
+            .Replace(@"Microsoft.Graph.Authentication\", @"CalShellSyntheticGraph\");
+        return (await RunAsync(session, output, script)).Result.Success;
+    }
+    var profile = new ClientConnection(Guid.NewGuid(), Guid.NewGuid(), true);
+    Assert(await Check(profile, true) && await Check(profile), "Process-scoped Azure and Graph contexts verified with synthetic providers");
+    Assert(!await Check(profile with { Tenant = Guid.NewGuid(), Subscription = null })
+        && !await Check(profile with { Subscription = Guid.NewGuid() })
+        && !await Check(profile with { Tenant = Guid.NewGuid(), Graph = false }), "Reject mismatched Graph tenant, Azure subscription and Azure tenant");
 }
 
 static async Task<(ExecutionResult Result, string Text, SessionOutput[] Entries)> RunAsync(

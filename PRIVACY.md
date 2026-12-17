@@ -1,6 +1,6 @@
 # CalShell Studio Privacy Policy
 
-Last updated: December 4, 2026
+Last updated: December 17, 2026
 
 CalShell Studio is a Windows PowerShell workspace by CalCloud Solutions. This policy describes how the app handles information when you edit and run scripts, use Git, or request optional Script Assist.
 
@@ -11,6 +11,12 @@ The app reads files and folders you choose to open and writes scripts to locatio
 CalShell stores preferences such as appearance, editor font size and the selected AI model in your Windows user profile. It can keep a local copy of unsaved edits so you can recover them after an interrupted session. Windows Data Protection API (DPAPI) protects these recovery drafts for your Windows user account. CalShell also uses DPAPI to protect an OpenAI API key if you choose to save one. The saved key is kept in app data outside your script workspace.
 
 You can access and manage saved scripts in the folders where you saved them. You can decline recovery when the app offers to restore drafts. Use the saved-key removal option in Script Assist to delete the stored API key from CalShell. To revoke an API key, use the controls in your OpenAI account.
+
+## Client tabs and Microsoft sign-in
+
+CalShell saves open client names, tab order, selected tab, folder paths, engine choices and optional Microsoft service, tenant and subscription identifiers on this computer using DPAPI for your Windows account. Closing the application retains those profiles. Close an individual client tab to remove its profile. Recovery drafts are kept separately for each client. Avoid writing passwords or tokens into scripts or tab names.
+
+Client profiles exclude trust decisions, PowerShell variables, output, passwords and authentication tokens. When you choose to connect, the installed Microsoft modules communicate with Microsoft to sign you in. CalShell requests process-scoped contexts. Windows and the modules may retain sign-in information independently. Closing a client tab does not revoke those credentials. Review the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement) for information about Microsoft services.
 
 ## Running scripts
 

@@ -25,8 +25,8 @@ The repository contains the Windows application, execution bridge, Git and OpenA
 | --- | --- | --- |
 | Editing | Tabs, open/save, PowerShell highlighting and PowerShell 7 suggestions with Ctrl+Space, F5/F8 | PowerShell Editor Services navigation and diagnostics |
 | Engines | Installed PowerShell 7 and OS-provided Windows PowerShell 5.1 | Additional explicitly configured installations; update UI |
-| Sessions | Persistent variables, output streams, prompts, cancellation and restart | Full terminal/ConPTY support and remoting |
-| Workspace | Local folders, bounded explorer, explicit trust, document recovery | Search, favourites, workspace profiles |
+| Sessions | Concurrent client tabs, variables, output streams, prompts, cancellation and restart | Full terminal/ConPTY support and remoting |
+| Workspace | Local folders, bounded explorer, explicit trust, document recovery | Search and favourites |
 | Git | Status, diff, explicit stage/commit/fetch/pull/push, HTTPS GitHub clone | Repository picker and pull-request integration |
 | Script Assist | Optional OpenAI script and command drafting, selected-code explanation and review, and proposed edits | Approved Azure, Copilot SDK and local-model adapters |
 | Appearance | Light, dark, and system themes | Accessibility audit and UI polish |
@@ -51,9 +51,21 @@ Choose **View > Theme** or use the **Appearance** selector. **Terminal Green** p
 
 To connect Script Assist, open the panel and follow **Connect OpenAI**. Create an [OpenAI project API key](https://platform.openai.com/api-keys), check your [API billing](https://platform.openai.com/settings/organization/billing/overview), and enter a [Responses API model ID](https://platform.openai.com/docs/models) available to your project. Paste the key into the masked **API key** field. Choose **Draft command**, describe a task, select **Preview request**, then use **Send preview to OpenAI** when ready.
 
+## Client tabs in 1.1.0.0
+
+1. Use **Rename** or double-click the first client tab. Choose **+ New client** (Ctrl+T) for each additional client. Ctrl+Tab and Ctrl+Shift+Tab switch clients. The editor tabs below the client strip are documents in the selected client.
+2. Open a folder in each client. Review it before granting trust. Each client gets independent editor state, variables, prompts, console output and PowerShell processes. A command can run in each client at the same time. Within one client, run one command at a time. **Stop** and **Restart** affect the selected client and engine.
+3. For a Microsoft connection, choose **Connection** and select the services to use. Microsoft Graph requires the Microsoft.Graph.Authentication module and a tenant GUID. Azure requires Az.Accounts plus tenant and subscription GUIDs. Install the modules separately in the selected engine. Graph initially requests only `User.Read`. Your scripts may need additional delegated permissions.
+4. Select **Connect** and confirm the workspace. A configured client checks its Microsoft module contexts before F5, F8 or console execution. A failed check blocks that command and closes that engine session. A script can still change context during execution or use another provider. Check target and account before administrative work.
+5. Close the application to keep the tabs. On reopening, choose **Trust and connect** in a restored workspace. The Microsoft sign-in flow may reuse an available Windows sign-in or request authentication and MFA. Select **Close tab** (Ctrl+Shift+W) to end that client and forget its profile.
+
+The encrypted local profile remembers the display name, folder, engine, selected tab, and optional Microsoft targets. Variables, console output, trust decisions, live processes and authentication tokens are excluded. Network folders may require reopening manually. Renaming is cosmetic. Changing the Microsoft target resets that client's sessions. Leave both services unchecked for manual sign-in.
+
+Client tabs share the Windows account and its access to files, credentials and provider caches. Use separate Windows accounts or VMs where a client requires a security boundary. The external native terminal has its own connection state and runs outside these checks.
+
 ## Session variables
 
-Select **Variables** beside the engine selector to open the left sidebar. It lists variables from the selected session, including variables created by commands and scripts. Select a row to inspect its value, or enter a name such as `tenant` and choose **Set variable** in a trusted workspace. Reference `$tenant` in the console, an editor selection, or a saved script. Use the same name to replace or remove it. Long text is shown as a preview, and other value types are listed by name. Close the pane to return to Explorer. Separate engines and windows have their own sessions. Restarting a session or changing the workspace clears its variables.
+Select **Variables** beside the engine selector to open the left sidebar. It lists variables from the selected session, including variables created by commands and scripts. Select a row to inspect its value, or enter a name such as `tenant` and choose **Set variable** in a trusted workspace. Reference `$tenant` in the console, an editor selection, or a saved script. Use the same name to replace or remove it. Long text is shown as a preview, and other value types are listed by name. Close the pane to return to Explorer. Separate clients, engines and windows have their own sessions. Restarting a session or changing the workspace clears its variables.
 
 ## Administrator scripts
 

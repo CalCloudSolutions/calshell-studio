@@ -6,7 +6,7 @@ using Microsoft.Win32;
 
 namespace CalShell.App;
 
-public partial class MainWindow
+public partial class ClientWorkspace
 {
     private static string BuildVersion => typeof(App).Assembly.GetName().Version!.ToString(4);
 
@@ -36,7 +36,7 @@ public partial class MainWindow
             return;
         }
         _settings.Theme = theme;
-        ApplyTheme();
+        _host.RefreshAppearance();
         TrySaveSettings();
     }
 
@@ -46,22 +46,23 @@ public partial class MainWindow
         foreach (var item in ThemeMenu.Items.OfType<MenuItem>()) item.IsChecked = Equals(item.Header, _settings.Theme);
     }
 
-    private void ApplyTheme()
+    internal void RefreshAppearance()
     {
         SyncThemeSelection();
-        ThemeManager.Apply(_settings.Theme);
+        ApplyTextScale();
         foreach (var doc in _documents.Values) ApplyEditorTheme(doc);
     }
 
     private void SystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
         if (Dispatcher.HasShutdownStarted) return;
-        if (_settings.Theme == "System") Dispatcher.InvokeAsync(ApplyTheme);
-        else if (e.Category == UserPreferenceCategory.Accessibility)
-            Dispatcher.InvokeAsync(() =>
-            {
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!IsCurrent) return;
+            if (_settings.Theme == "System") _host.RefreshAppearance();
+            else if (e.Category == UserPreferenceCategory.Accessibility)
                 foreach (Window window in Application.Current.Windows) ThemeManager.ApplyTitleBar(window);
-            });
+        });
     }
 
     private void ZoomIn_Click(object sender, RoutedEventArgs e) => SetTextScale(_settings.TextScale + 10);
@@ -77,7 +78,7 @@ public partial class MainWindow
     private void SetTextScale(int percent)
     {
         _settings.TextScale = Math.Clamp(percent, 80, 150);
-        ApplyTextScale();
+        _host.RefreshAppearance();
         TrySaveSettings();
     }
 
@@ -116,7 +117,7 @@ public partial class MainWindow
         {
             Title = "About CalShell Studio", Width = 540, SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = this, ShowInTaskbar = false
+            Owner = _host, ShowInTaskbar = false
         };
         dialog.SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(dialog);
         var layout = new StackPanel { Margin = new Thickness(22) };
@@ -126,7 +127,7 @@ public partial class MainWindow
         layout.Children.Add(new TextBlock { Text = $"Version {BuildVersion} · CalCloud" });
         layout.Children.Add(new TextBlock
         {
-            Text = "A Windows scripting workspace with PowerShell 7 and Windows PowerShell 5.1, Git, and optional Script Assist.\n\n" +
+            Text = "Independent client tabs (Ctrl+T) with PowerShell 7 and Windows PowerShell 5.1, Git, and optional Script Assist.\n\n" +
                    "Press Ctrl+Space for PowerShell 7 suggestions. Scripts run with your Windows permissions.",
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 12)
         });

@@ -3,14 +3,38 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using CalShell.App.Models;
+using CalShell.Core.PowerShell;
 
 namespace CalShell.App.Services;
 
-internal sealed class SecureLocalStore(bool administrator = false)
+internal sealed class SecureLocalStore(bool administrator = false, Guid clientId = default)
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("CalShell.Studio.v1.local-user");
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private string RecoveryPath => Path.Combine(LocalSettings.DataDirectory, administrator ? "drafts-administrator.dpapi" : "drafts.dpapi");
+    private string RecoveryPath => Path.Combine(LocalSettings.DataDirectory,
+        (administrator ? "drafts-administrator" : "drafts") + (clientId == Guid.Empty ? "" : "-" + clientId.ToString("N")) + ".dpapi");
+    private string LayoutPath => Path.Combine(LocalSettings.DataDirectory, administrator ? "clients-administrator.dpapi" : "clients.dpapi");
+
+    public ClientLayout? ReadLayout()
+    {
+        if (!File.Exists(LayoutPath)) return null;
+        var plain = ProtectedData.Unprotect(File.ReadAllBytes(LayoutPath), Entropy, DataProtectionScope.CurrentUser);
+        try
+        {
+            var layout = JsonSerializer.Deserialize<ClientLayout>(plain);
+            return layout?.IsValid() == true ? layout : throw new InvalidDataException("Invalid client tab layout.");
+        }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    public async Task SaveLayoutAsync(ClientLayout layout)
+    {
+        if (!layout.IsValid()) throw new InvalidDataException("Invalid client tab layout.");
+        await _gate.WaitAsync();
+        try { await WriteProtectedAsync(LayoutPath, JsonSerializer.SerializeToUtf8Bytes(layout)); }
+        finally { _gate.Release(); }
+    }
+
     private string KeyPath => Path.Combine(LocalSettings.DataDirectory, administrator ? "openai-key-administrator.dpapi" : "openai-key.dpapi");
 
     public string? ReadApiKey()

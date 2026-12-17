@@ -8,10 +8,8 @@ using CalShell.App.Services;
 
 namespace CalShell.App;
 
-public partial class MainWindow
+public partial class ClientWorkspace
 {
-    private Process? _administratorWindow;
-
     private void InitializeAdministratorMode()
     {
         if (_isElevated)
@@ -23,32 +21,32 @@ public partial class MainWindow
         }
         else PermissionStatusText.Text = "Standard user";
         RefreshWindowTitle();
-        Closed += (_, _) => _administratorWindow?.Dispose();
     }
 
     private async void Administrator_Click(object sender, RoutedEventArgs e)
     {
         if (_isElevated)
         {
-            Close();
+            _host.Close();
             return;
         }
-        if (!AdministratorButton.IsEnabled || _closingInProgress || _closingApproved) return;
+        if (_host.LaunchingAdmin || !AdministratorButton.IsEnabled || _closingInProgress || _closingApproved) return;
+        _host.LaunchingAdmin = true;
         AdministratorButton.IsEnabled = false;
         try
         {
-            if (_administratorWindow is { HasExited: false })
+            if (_host.AdministratorWindow is { HasExited: false })
             {
                 StatusText.Text = "An administrator window is already open.";
                 return;
             }
-            _administratorWindow?.Dispose();
-            _administratorWindow = null;
+            _host.AdministratorWindow?.Dispose();
+            _host.AdministratorWindow = null;
             var process = await Task.Run(WindowsElevation.OpenAdministratorWindow);
             if (_closingApproved) process.Dispose();
             else
             {
-                _administratorWindow = process;
+                _host.AdministratorWindow = process;
                 StatusText.Text = "Administrator window requested. This window is still running as a standard user.";
             }
         }
@@ -61,6 +59,6 @@ public partial class MainWindow
         {
             ShowError("Open administrator window", ex);
         }
-        finally { AdministratorButton.IsEnabled = true; }
+        finally { _host.LaunchingAdmin = false; AdministratorButton.IsEnabled = true; }
     }
 }

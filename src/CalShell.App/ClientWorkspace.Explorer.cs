@@ -12,7 +12,7 @@ using IconPath = System.Windows.Shapes.Path;
 
 namespace CalShell.App;
 
-public partial class MainWindow
+public partial class ClientWorkspace
 {
     private const int ExplorerFolderLimit = 1000;
     private static readonly HashSet<string> IgnoredExplorerFolders = new(StringComparer.OrdinalIgnoreCase)
@@ -211,7 +211,7 @@ public partial class MainWindow
     private void ExplorerNewFolder_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedExplorerFolder is not { } parent) return;
-        var dialog = new TextEntryWindow("New folder", $"Create a folder in {parent}.", acceptLabel: "Create folder") { Owner = this };
+        var dialog = new TextEntryWindow("New folder", $"Create a folder in {parent}.", acceptLabel: "Create folder") { Owner = _host };
         if (dialog.ShowDialog() != true) return;
         var name = dialog.Response.Trim();
         if (name.Length == 0 || name.EndsWith('.') || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || IgnoredExplorerFolders.Contains(name))

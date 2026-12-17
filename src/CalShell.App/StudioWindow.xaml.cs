@@ -1,0 +1,233 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using CalShell.App.Services;
+using CalShell.App.Views;
+using CalShell.Core.PowerShell;
+
+namespace CalShell.App;
+
+public partial class StudioWindow : Window
+{
+    private readonly Dictionary<ClientWorkspace, ListBoxItem> _tabs = new();
+    private readonly LocalSettings _settings;
+    private readonly SecureLocalStore _store;
+    private IReadOnlyList<PowerShellEngine> _engines = [];
+    private bool _ready, _closing, _approved, _readOnlyLayout;
+    internal ClientWorkspace? Active { get; private set; }
+    internal bool Elevated { get; } = WindowsElevation.IsAdministrator();
+    internal Process? AdministratorWindow { get; set; }
+    internal bool LaunchingAdmin { get; set; }
+
+    public StudioWindow()
+    {
+        _settings = LocalSettings.Load(Elevated);
+        _store = new SecureLocalStore(Elevated);
+        InitializeComponent();
+        SourceInitialized += (_, _) => ThemeManager.Apply(_settings.Theme);
+        Closed += (_, _) => AdministratorWindow?.Dispose();
+    }
+
+    private async void Window_Loaded(object sender, RoutedEventArgs e)
+    {
+        ClientLayout? layout = null;
+        try { layout = _store.ReadLayout(); }
+        catch
+        {
+            _readOnlyLayout = true;
+            MessageBox.Show(this, "Saved client profiles could not be read. This window will use temporary profiles to preserve your data.", "Client tabs");
+        }
+        try { _engines = await Task.Run(() => EngineDiscovery.DiscoverAsync()); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "PowerShell discovery"); }
+        if (_approved) return;
+        Loading.Visibility = Visibility.Collapsed;
+        // The first profile inherits the previous single-window draft recovery location.
+        foreach (var profile in layout?.Tabs ?? [new ClientProfile(_readOnlyLayout ? Guid.NewGuid() : Guid.Empty, "Client 1")])
+            AddClient(profile);
+        Clients.SelectedItem = _tabs.First(t => layout is null || t.Key.Profile.Id == layout.Active).Value;
+        Actions.IsEnabled = _ready = true;
+        LayoutChanged();
+    }
+
+    private ListBoxItem AddClient(ClientProfile profile)
+    {
+        var workspace = new ClientWorkspace(this, profile, _settings) { Visibility = Visibility.Collapsed };
+        var tab = new ListBoxItem { Tag = workspace };
+        tab.MouseDoubleClick += (_, e) => { e.Handled = true; if (Active == workspace) Rename_Click(this, e); };
+        _tabs.Add(workspace, tab);
+        Clients.Items.Add(tab);
+        Workspaces.Children.Add(workspace);
+        workspace.Initialize(_engines);
+        UpdateTab(workspace);
+        return tab;
+    }
+
+    private void Client_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (Clients.SelectedItem is not ListBoxItem { Tag: ClientWorkspace next } tab) return;
+        Active?.HideClient();
+        Active = next;
+        next.ShowClient();
+        UpdateTab(next);
+        tab.BringIntoView();
+        LayoutChanged();
+    }
+
+    internal void UpdateTab(ClientWorkspace client)
+    {
+        if (!_tabs.TryGetValue(client, out var tab)) return;
+        var profile = client.Profile;
+        var label = profile.Name + " · " + client.Activity;
+        tab.Content = label;
+        tab.ToolTip = profile.Name + "\n" + (profile.Folder ?? "No workspace") +
+            (profile.Connection is { } t ? "\nTenant " + t.Tenant : "") + "\nDouble-click to rename";
+        if (client != Active) return;
+        TargetButton.IsEnabled = !client.Busy;
+        ConnectButton.Visibility = profile.Connection is null ? Visibility.Collapsed : Visibility.Visible;
+        ConnectButton.IsEnabled = !client.Busy;
+        ConnectButton.Content = client.HasConnection ? "Reconnect" : "Connect";
+        ConnectButton.ToolTip = profile.Connection is { } target ? $"Microsoft tenant {target.Tenant:D}" : null;
+    }
+
+    internal void RefreshAppearance()
+    {
+        ThemeManager.Apply(_settings.Theme);
+        foreach (var workspace in _tabs.Keys) workspace.RefreshAppearance();
+    }
+
+    internal void ClearKeys()
+    {
+        foreach (var workspace in _tabs.Keys)
+        {
+            workspace.ApiKeyBox.Clear();
+            workspace.KeyStatusText.Text = "Saved key removed from this PC.";
+        }
+    }
+
+    private string? AskName(ClientWorkspace? client)
+    {
+        var n = 1;
+        bool Taken(string name) => _tabs.Keys.Any(t => t != client && string.Equals(name, t.Profile.Name, StringComparison.OrdinalIgnoreCase));
+        while (Taken("Client " + n)) n++;
+        var dialog = new TextEntryWindow(client is null ? "New client tab" : "Rename client tab",
+            "Choose a unique client name (1-48 characters). The name is a label only. It does not change your sign-in or tenant.",
+            initialValue: client?.Profile.Name ?? "Client " + n, acceptLabel: client is null ? "Create" : "Rename") { Owner = this };
+        if (dialog.ShowDialog() != true) return null;
+        var name = dialog.Response.Trim();
+        if (ClientProfile.ValidName(name) && !Taken(name)) return name;
+        MessageBox.Show(this, "Choose a unique, non-empty client name with up to 48 visible characters.", "Client name");
+        return null;
+    }
+
+    private void New_Click(object sender, RoutedEventArgs e)
+    {
+        if (AskName(null) is { } name) Clients.SelectedItem = AddClient(new ClientProfile(Guid.NewGuid(), name));
+    }
+
+    private void Rename_Click(object sender, RoutedEventArgs e)
+    {
+        if (Active is { } client && AskName(client) is { } name) client.Rename(name);
+    }
+
+    private async void Connection_Click(object sender, RoutedEventArgs e)
+    {
+        if (Active is not { Busy: false } client) return;
+        var dialog = new ConnectionWindow(client.Profile) { Owner = this };
+        if (dialog.ShowDialog() == true) await client.ChangeTargetAsync(dialog.Target);
+    }
+
+    private async void Connect_Click(object sender, RoutedEventArgs e)
+    {
+        if (Active is { } client) await client.ConnectAsync();
+    }
+
+    internal async void LayoutChanged()
+    {
+        if (!_ready || _closing || Active is null) return;
+        UpdateTab(Active);
+        await SaveLayoutAsync();
+    }
+
+    private async Task SaveLayoutAsync()
+    {
+        if (_readOnlyLayout || Active is null) return;
+        try
+        {
+            var profiles = Clients.Items.Cast<ListBoxItem>().Select(t => ((ClientWorkspace)t.Tag).Profile).ToArray();
+            await _store.SaveLayoutAsync(new ClientLayout(Active.Profile.Id, profiles));
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Your client tabs could not be saved. " + ex.Message, "Client profiles");
+        }
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (!_ready || _closing || Active is null) return;
+        var keys = Keyboard.Modifiers;
+        if (keys == ModifierKeys.Control && e.Key == Key.T) { e.Handled = true; New_Click(sender, e); }
+        else if (keys == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.W) { e.Handled = true; CloseTab_Click(sender, e); }
+        else if (e.Key == Key.Tab && (keys == ModifierKeys.Control || keys == (ModifierKeys.Control | ModifierKeys.Shift)))
+        {
+            e.Handled = true;
+            int count = Clients.Items.Count;
+            Clients.SelectedIndex = (Clients.SelectedIndex + (keys == ModifierKeys.Control ? 1 : -1) + count) % count;
+        }
+        else Active.HandleKey(sender, e);
+    }
+
+    private async void CloseTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (_closing || Active is not { } client) return;
+        if (MessageBox.Show(this, $"End {client.Profile.Name} and forget its saved tab? Close the application instead to keep this profile.",
+            "Close client tab", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        await CloseClientsAsync(client);
+    }
+
+    private async void Window_Closing(object? sender, CancelEventArgs e)
+    {
+        if (_approved) return;
+        if (!_ready) { _approved = true; return; }
+        e.Cancel = true;
+        if (!_closing) await CloseClientsAsync(null);
+    }
+
+    private async Task CloseClientsAsync(ClientWorkspace? single)
+    {
+        _closing = true;
+        IsEnabled = false;
+        ClientWorkspace[] closing = single is null ? _tabs.Keys.ToArray() : [single];
+        try
+        {
+            // Collect all decisions first. A later Cancel must leave the other client tabs intact.
+            foreach (var client in closing)
+                if (!await client.ConfirmCloseAsync()) return;
+            if (single is null) await SaveLayoutAsync();
+            await Task.WhenAll(closing.Select(client => client.ShutdownAsync()));
+            if (single is null)
+            {
+                _approved = true;
+                await Dispatcher.InvokeAsync(Close, DispatcherPriority.Background);
+                return;
+            }
+            var index = Clients.SelectedIndex;
+            Active = null;
+            Clients.Items.Remove(_tabs[single]);
+            _tabs.Remove(single);
+            Workspaces.Children.Remove(single);
+            if (_tabs.Count == 0) AddClient(new ClientProfile(Guid.NewGuid(), "Client 1"));
+            Clients.SelectedIndex = Math.Min(index, Clients.Items.Count - 1);
+            await SaveLayoutAsync();
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Closing client sessions"); }
+        finally
+        {
+            _closing = false;
+            if (!_approved) IsEnabled = true;
+        }
+    }
+}

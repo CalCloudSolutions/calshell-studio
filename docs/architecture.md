@@ -24,6 +24,12 @@ flowchart TD
     Context --> Provider["Configured model provider"]
 ```
 
+## Client workspaces
+
+StudioWindow owns the ordered profile list, selection, shared appearance settings and the administrator window handle. Each ClientWorkspace owns its documents, folder trust, variable pane, AI previews, completion worker, execution gate, input prompts, engine dictionary and output queues. Switching visibility leaves workers running. One command per client can run concurrently with commands in other clients. The window collects close decisions before shutting down workers.
+
+A stable identifier associates a DPAPI recovery file with each client. The initial client inherits the original single-window draft path. Standard and administrator profiles use separate files. The saved ClientLayout contains only profile metadata. Workspace trust and live processes are recreated explicitly. The optional connection script accepts typed GUIDs, requests process-scoped Microsoft contexts and checks the target before dispatch. This guards against accidental context changes between runs. Scripts themselves can still switch tenants, start other tools or use Windows credentials.
+
 ## Execution boundary
 
 The UI must not load the PowerShell 7 SDK and Windows PowerShell 5.1 runtime into the same process. A selected engine is launched from an absolute discovered path. A persistent worker maintains the execution runspace and communicates with the app through a controlled protocol.

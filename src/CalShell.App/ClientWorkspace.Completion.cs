@@ -10,26 +10,21 @@ using ICSharpCode.AvalonEdit.Editing;
 
 namespace CalShell.App;
 
-public partial class MainWindow
+public partial class ClientWorkspace
 {
     private CancellationTokenSource? _completionRequest;
     private CompletionWindow? _completionWindow;
     private PowerShellCompletion? _completionWorker;
 
-    private async void SelectCompletionEngine(PowerShellEngine? engine)
+    private void SelectCompletionEngine(PowerShellEngine? engine)
     {
         CloseEditorCompletion();
         _completionWorker?.Dispose();
         _completionWorker = null;
         if (engine is null || engine.IsLegacy) return;
 
-        var worker = new PowerShellCompletion(engine);
-        _completionWorker = worker;
-        try { await worker.WarmUpAsync(); }
-        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or IOException or System.ComponentModel.Win32Exception)
-        {
-            // A later completion request can retry startup and show any error to the user.
-        }
+        // Clients may reopen in bulk. Start the isolated worker on first completion.
+        _completionWorker = new PowerShellCompletion(engine);
     }
 
     private void AttachEditorCompletion(ScriptDocument document)
