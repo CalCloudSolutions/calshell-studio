@@ -47,7 +47,9 @@ PowerShell is deliberately not embedded in the application. Runtime versions can
 
 ## Appearance and Script Assist
 
-Choose **View > Theme** or use the **Appearance** selector. **Terminal Green** pairs green text with dark surfaces. Use **View > Text size** or press **Ctrl++**, **Ctrl+-**, or **Ctrl+0** to enlarge, reduce, or reset text across the editor, console, and app controls.
+Choose **View > Theme** to change the colour scheme. **Terminal Green** pairs green text with dark surfaces. Use **View > Text size** or press **Ctrl++**, **Ctrl+-**, or **Ctrl+0** to enlarge, reduce, or reset text across the editor, console, and app controls.
+
+The client tabs sit directly below the menu. Use **Ctrl+B** to hide or restore the sidebar and **Ctrl+J** to hide or restore the console for the current client. Both options are in **View**. Hiding the console keeps the session running. Select **Variables** to open the sidebar again.
 
 To connect Script Assist, open the panel and follow **Connect OpenAI**. Create an [OpenAI project API key](https://platform.openai.com/api-keys), check your [API billing](https://platform.openai.com/settings/organization/billing/overview), and enter a [Responses API model ID](https://platform.openai.com/docs/models) available to your project. Paste the key into the masked **API key** field. Choose **Draft command**, describe a task, select **Preview request**, then use **Send preview to OpenAI** when ready.
 

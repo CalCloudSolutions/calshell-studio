@@ -18,6 +18,7 @@ public partial class ClientWorkspace
 
     private void Variables_Click(object sender, RoutedEventArgs e)
     {
+        if (SidebarSplitter.Visibility == Visibility.Collapsed) ToggleSidebar_Click(sender, e);
         var opening = VariablesPane.Visibility != Visibility.Visible;
         ExplorerPane.Visibility = opening ? Visibility.Collapsed : Visibility.Visible;
         VariablesPane.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;

@@ -1,50 +1,65 @@
-<UserControl x:Class="CalShell.App.ClientWorkspace" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ai="clr-namespace:CalShell.Core.AI;assembly=CalShell.Core" Foreground="{DynamicResource AppForeground}" FontSize="{DynamicResource BodyTextSize}">
-  <Grid Background="{DynamicResource AppBackground}">
-    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-    <Menu Grid.Row="0">
-      <MenuItem Header="_File"><MenuItem Header="_New script" InputGestureText="Ctrl+N" Click="New_Click" /><MenuItem Header="_Open script..." InputGestureText="Ctrl+O" Click="OpenFile_Click" /><MenuItem Header="Open _folder..." Click="OpenFolder_Click" /><Separator /><MenuItem Header="_Save" InputGestureText="Ctrl+S" Click="Save_Click" /><MenuItem Header="Save _as..." InputGestureText="Ctrl+Shift+S" Click="SaveAs_Click" /><MenuItem Header="Reload from disk" Click="ReloadScript_Click" /><Separator /><MenuItem Header="E_xit" Click="Exit_Click" /></MenuItem>
-      <MenuItem Header="_Run"><MenuItem Header="Run saved script" InputGestureText="F5" Click="RunScript_Click" /><MenuItem Header="Run selection / current line" InputGestureText="F8" Click="RunSelection_Click" /><MenuItem Header="Stop session execution" Click="Stop_Click" /><Separator /><MenuItem Header="Restart active session" Click="Restart_Click" /><MenuItem Header="Open native terminal" Click="Terminal_Click" /></MenuItem>
-      <MenuItem Header="_View">
-        <MenuItem x:Name="ThemeMenu" Header="_Theme" />
-        <MenuItem x:Name="TextSizeMenu" Header="Text size">
-          <MenuItem x:Name="ZoomInMenu" Header="Larger text" InputGestureText="Ctrl++" Click="ZoomIn_Click" />
-          <MenuItem x:Name="ZoomOutMenu" Header="Smaller text" InputGestureText="Ctrl+-" Click="ZoomOut_Click" />
-          <MenuItem Header="Reset to 100%" InputGestureText="Ctrl+0" Click="ZoomReset_Click" />
+<local:WorkspaceView x:Class="CalShell.App.ClientWorkspace" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:CalShell.App" xmlns:ai="clr-namespace:CalShell.Core.AI;assembly=CalShell.Core" Foreground="{DynamicResource AppForeground}" FontSize="{DynamicResource BodyTextSize}">
+  <local:WorkspaceView.WorkspaceHeader>
+    <DockPanel Background="{DynamicResource ChromeBackground}">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,2,10,2"
+                  TextElement.FontSize="{DynamicResource BodyTextSize}"
+                  ToolTip="CalShell Studio by CalCloud">
+        <Border Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="4,1" Margin="0,0,6,0">
+          <TextBlock Text="&gt;_" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource AccentForeground}" />
+        </Border>
+        <TextBlock Text="CalShell Studio" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource AppForeground}" />
+        <TextBlock x:Name="VersionText" Foreground="{DynamicResource MutedForeground}" Margin="7,0,0,0"
+                   FontSize="{DynamicResource CaptionTextSize}" VerticalAlignment="Center" />
+      </StackPanel>
+      <Menu x:Name="MainMenu" DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="{DynamicResource BodyTextSize}">
+        <MenuItem Header="_File"><MenuItem Header="_New script" InputGestureText="Ctrl+N" Click="New_Click" /><MenuItem Header="_Open script..." InputGestureText="Ctrl+O" Click="OpenFile_Click" /><MenuItem Header="Open _folder..." Click="OpenFolder_Click" /><Separator /><MenuItem Header="_Save" InputGestureText="Ctrl+S" Click="Save_Click" /><MenuItem Header="Save _as..." InputGestureText="Ctrl+Shift+S" Click="SaveAs_Click" /><MenuItem Header="Reload from disk" Click="ReloadScript_Click" /><Separator /><MenuItem Header="E_xit" Click="Exit_Click" /></MenuItem>
+        <MenuItem Header="_Run"><MenuItem Header="Run saved script" InputGestureText="F5" Click="RunScript_Click" /><MenuItem Header="Run selection / current line" InputGestureText="F8" Click="RunSelection_Click" /><MenuItem Header="Stop session execution" Click="Stop_Click" /><Separator /><MenuItem Header="Restart active session" Click="Restart_Click" /><MenuItem Header="Open native terminal" Click="Terminal_Click" /></MenuItem>
+        <MenuItem Header="_View">
+          <MenuItem x:Name="ThemeMenu" Header="_Theme" />
+          <MenuItem x:Name="TextSizeMenu" Header="Text size">
+            <MenuItem x:Name="ZoomInMenu" Header="Larger text" InputGestureText="Ctrl++" Click="ZoomIn_Click" />
+            <MenuItem x:Name="ZoomOutMenu" Header="Smaller text" InputGestureText="Ctrl+-" Click="ZoomOut_Click" />
+            <MenuItem Header="Reset to 100%" InputGestureText="Ctrl+0" Click="ZoomReset_Click" />
+          </MenuItem>
+          <Separator />
+          <MenuItem x:Name="SidebarMenu" Header="Hide sidebar" InputGestureText="Ctrl+B" Click="ToggleSidebar_Click" />
+          <MenuItem x:Name="ConsoleMenu" Header="Hide console" InputGestureText="Ctrl+J" Click="ToggleConsole_Click" />
+          <Separator />
+          <MenuItem Header="PowerShell suggestions" InputGestureText="Ctrl+Space" Click="CompleteEditor_Click" />
+          <MenuItem Header="Git panel" Click="ShowGit_Click" />
+          <MenuItem Header="Script Assist" Click="ShowAi_Click" />
         </MenuItem>
-        <Separator />
-        <MenuItem Header="PowerShell suggestions" InputGestureText="Ctrl+Space" Click="CompleteEditor_Click" />
-        <MenuItem Header="Git panel" Click="ShowGit_Click" />
-        <MenuItem Header="Script Assist" Click="ShowAi_Click" />
-      </MenuItem>
-      <MenuItem Header="_Help"><MenuItem Header="About CalShell Studio" Click="About_Click" /></MenuItem>
-    </Menu>
-    <Border Grid.Row="1" Background="{DynamicResource ChromeBackground}" Padding="16,6" BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,0,0,1">
-      <DockPanel>
-        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-          <TextBlock Text="Appearance" Foreground="{DynamicResource MutedForeground}" Margin="12,0,8,0" VerticalAlignment="Center" />
-          <ComboBox x:Name="ThemeBox" MinWidth="136" SelectionChanged="Theme_Changed" AutomationProperties.Name="Appearance" />
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-          <Border Background="{DynamicResource AccentBrush}" CornerRadius="7" Padding="10,6" Margin="0,0,12,0">
-            <TextBlock Text="&gt;_" Foreground="{DynamicResource AccentForeground}" FontSize="{DynamicResource TitleTextSize}" FontFamily="Consolas" />
-          </Border>
-          <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="CalShell Studio" FontSize="{DynamicResource TitleTextSize}" FontWeight="SemiBold" />
-            <TextBlock x:Name="VersionText" Foreground="{DynamicResource MutedForeground}" FontSize="{DynamicResource CaptionTextSize}" />
-          </StackPanel>
-        </StackPanel>
-        <StackPanel x:Name="TargetPanel" Visibility="Collapsed" VerticalAlignment="Center" Margin="28,0,10,0">
-          <TextBlock x:Name="TargetStatus" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-          <TextBlock x:Name="TargetTenant" FontSize="{DynamicResource CaptionTextSize}" Foreground="{DynamicResource MutedForeground}" TextTrimming="CharacterEllipsis" />
-        </StackPanel>
-      </DockPanel>
-    </Border>
-    <Border Grid.Row="2" Background="{DynamicResource PanelBackground}" Padding="9,7" BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,0,0,1">
+        <MenuItem Header="_Help"><MenuItem Header="About CalShell Studio" Click="About_Click" /></MenuItem>
+      </Menu>
+      <Grid x:Name="TargetPanel" Visibility="Collapsed" VerticalAlignment="Center" Margin="14,0,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+        <TextBlock x:Name="TargetStatus" Foreground="{DynamicResource AppForeground}" FontWeight="SemiBold"
+                   FontSize="{DynamicResource CaptionTextSize}" VerticalAlignment="Center" />
+        <TextBlock x:Name="TargetTenant" Grid.Column="1" Margin="10,0,0,0" FontSize="{DynamicResource CaptionTextSize}"
+                   Foreground="{DynamicResource MutedForeground}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+      </Grid>
+    </DockPanel>
+  </local:WorkspaceView.WorkspaceHeader>
+  <Grid Background="{DynamicResource AppBackground}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <Border x:Name="CommandBar" Grid.Row="0" Background="{DynamicResource ChromeBackground}" Padding="6,2" BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,0,0,1">
+      <Border.Resources>
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+          <Setter Property="Padding" Value="7,3" />
+          <Setter Property="Margin" Value="2,1" />
+          <Setter Property="MinHeight" Value="27" />
+        </Style>
+      </Border.Resources>
       <WrapPanel VerticalAlignment="Center">
-        <TextBlock Text="Engine" VerticalAlignment="Center" Margin="5,0,8,0" Foreground="{DynamicResource MutedForeground}" />
-        <ComboBox x:Name="EngineBox" MinWidth="235" DisplayMemberPath="Name" SelectionChanged="Engine_Changed" Margin="0,3,9,3" />
+        <ComboBox x:Name="EngineBox" MinWidth="164" MinHeight="27" DisplayMemberPath="Name" SelectionChanged="Engine_Changed"
+                  Margin="2,1,6,1" AutomationProperties.Name="PowerShell engine" ToolTip="Select a PowerShell engine" />
         <Button Content="Variables" Click="Variables_Click" ToolTip="View or edit variables in the selected PowerShell session." />
-        <Button x:Name="RunButton" Content="▶  Run script  F5" Style="{StaticResource PrimaryButton}" Click="RunScript_Click" ToolTip="Save and run the active script in the selected engine." />
+        <Button x:Name="RunButton" Content="▶  Run script  F5" Style="{StaticResource PrimaryButton}" Padding="9,3" Margin="2,1" MinHeight="27" Click="RunScript_Click" ToolTip="Save and run the active script in the selected engine." />
         <Button Content="Run selection  F8" Click="RunSelection_Click" ToolTip="Runs selected text, or the current line, in the persistent session." />
         <Button x:Name="StopButton" Content="Stop" Click="Stop_Click" IsEnabled="False" />
         <Button Content="Restart" Click="Restart_Click" />
@@ -55,10 +70,10 @@
                 ToolTip="Open a separate CalShell window with administrator permissions." />
       </WrapPanel>
     </Border>
-    <Border Grid.Row="3" Background="{DynamicResource WarningBackground}" Padding="12,5" BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,0,0,1">
-      <DockPanel><Button x:Name="TrustButton" Content="Trust workspace" DockPanel.Dock="Right" Click="Trust_Click" Padding="9,3" MinHeight="26" Margin="6,0,0,0" /><TextBlock x:Name="WorkspaceText" Text="Open a folder or script. Execution and Git require workspace trust." Foreground="{DynamicResource WarningForeground}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" /></DockPanel>
+    <Border Grid.Row="1" Background="{DynamicResource WarningBackground}" Padding="9,2" BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,0,0,1">
+      <DockPanel><Button x:Name="TrustButton" Content="Trust workspace" DockPanel.Dock="Right" Click="Trust_Click" Padding="8,2" MinHeight="23" Margin="6,0,0,0" /><TextBlock x:Name="WorkspaceText" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="Open a folder or script. Execution and Git require workspace trust." Foreground="{DynamicResource WarningForeground}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" /></DockPanel>
     </Border>
-    <DockPanel Grid.Row="4">
+    <DockPanel x:Name="WorkArea" Grid.Row="2">
       <Border x:Name="PromptPanel" Visibility="Collapsed" DockPanel.Dock="Top" Background="{DynamicResource PanelBackground}" Padding="14,8">
         <DockPanel>
           <Button DockPanel.Dock="Right" Content="Cancel input" Click="CancelPrompt_Click" />
@@ -71,8 +86,8 @@
         </DockPanel>
       </Border>
       <Grid>
-      <Grid.ColumnDefinitions><ColumnDefinition Width="256" MinWidth="210" /><ColumnDefinition Width="5" /><ColumnDefinition Width="*" MinWidth="350" /><ColumnDefinition x:Name="InspectorSplitterColumn" Width="0" /><ColumnDefinition x:Name="InspectorColumn" Width="0" /></Grid.ColumnDefinitions>
-      <Border Grid.Column="0" Background="{DynamicResource ExplorerBackground}" BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,0,1,0">
+      <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="238" MinWidth="210" /><ColumnDefinition x:Name="SidebarGap" Width="5" /><ColumnDefinition Width="*" MinWidth="350" /><ColumnDefinition x:Name="InspectorSplitterColumn" Width="0" /><ColumnDefinition x:Name="InspectorColumn" Width="0" /></Grid.ColumnDefinitions>
+      <Border x:Name="ExplorerContainer" Grid.Column="0" Background="{DynamicResource ExplorerBackground}" BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,0,1,0">
         <Grid x:Name="ExplorerPane">
           <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
           <DockPanel Margin="9,6" LastChildFill="True">
@@ -177,16 +192,16 @@
           </ScrollViewer>
         </Grid>
       </Border>
-      <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch" Background="{DynamicResource AppBorder}" />
+      <GridSplitter x:Name="SidebarSplitter" Grid.Column="1" Width="5" HorizontalAlignment="Stretch" Background="{DynamicResource AppBorder}" />
       <Grid Grid.Column="2" Background="{DynamicResource ChromeBackground}">
-        <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="180" /><RowDefinition Height="5" /><RowDefinition Height="230" MinHeight="120" /></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="180" /><RowDefinition x:Name="ConsoleGap" Height="5" /><RowDefinition x:Name="ConsoleRow" Height="204" MinHeight="120" /></Grid.RowDefinitions>
         <TabControl x:Name="DocumentTabs" Grid.Row="0" SelectionChanged="Document_Changed" BorderThickness="0" />
-        <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource AppBorder}" />
-        <Grid Grid.Row="2" Background="{DynamicResource EditorBackground}">
+        <GridSplitter x:Name="ConsoleSplitter" Grid.Row="1" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource AppBorder}" />
+        <Grid x:Name="ConsolePanel" Grid.Row="2" Background="{DynamicResource EditorBackground}">
           <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-          <Border Grid.Row="0" Background="{DynamicResource PanelBackground}" Padding="10,6"><DockPanel><Button Content="Clear display" DockPanel.Dock="Right" Click="ClearConsole_Click" Padding="7,2" MinHeight="25" Margin="0" /><TextBlock x:Name="ConsoleHeading" Text="CONSOLE · No session started" FontSize="{DynamicResource CaptionTextSize}" VerticalAlignment="Center" Foreground="{DynamicResource MutedForeground}" /></DockPanel></Border>
+          <Border Grid.Row="0" Background="{DynamicResource PanelBackground}" Padding="9,3"><DockPanel><Button Content="Clear display" DockPanel.Dock="Right" Click="ClearConsole_Click" Padding="7,2" MinHeight="25" Margin="0" /><TextBlock x:Name="ConsoleHeading" Text="CONSOLE · No session started" FontSize="{DynamicResource CaptionTextSize}" VerticalAlignment="Center" Foreground="{DynamicResource MutedForeground}" /></DockPanel></Border>
           <TextBox x:Name="ConsoleOutputBox" Grid.Row="1" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Cascadia Code, Consolas" FontSize="{DynamicResource BodyTextSize}" BorderThickness="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
-          <Grid Grid.Row="2" Margin="8,4,8,8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Grid.Column="0" Text="PS &gt;" FontFamily="Consolas" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0" /><TextBox x:Name="ConsoleInputBox" Grid.Column="1" AcceptsReturn="True" MinHeight="32" MaxHeight="80" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" PreviewKeyDown="ConsoleInput_KeyDown" ToolTip="Enter runs the command. Shift+Enter adds a line. Commands are not saved in a history file." /><Button Grid.Column="2" Content="Run" Click="RunConsole_Click" Margin="6,0,0,0" /></Grid>
+          <Grid Grid.Row="2" Margin="8,3,8,5"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Grid.Column="0" Text="PS &gt;" FontFamily="Consolas" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0" /><TextBox x:Name="ConsoleInputBox" Grid.Column="1" AcceptsReturn="True" MinHeight="32" MaxHeight="80" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" PreviewKeyDown="ConsoleInput_KeyDown" ToolTip="Enter runs the command. Shift+Enter adds a line. Commands are not saved in a history file." /><Button Grid.Column="2" Content="Run" Click="RunConsole_Click" Margin="6,0,0,0" /></Grid>
         </Grid>
       </Grid>
       <GridSplitter x:Name="InspectorSplitter" Grid.Column="3" Width="5" HorizontalAlignment="Stretch" Background="{DynamicResource AppBorder}" Visibility="Collapsed" />
@@ -254,6 +269,6 @@
       </Border>
     </Grid>
     </DockPanel>
-    <Border Grid.Row="5" Background="{DynamicResource ChromeBackground}" Padding="12,6" BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,1,0,0"><DockPanel><TextBlock x:Name="PermissionStatusText" DockPanel.Dock="Right" Foreground="{DynamicResource MutedForeground}" FontSize="{DynamicResource SmallTextSize}" Margin="12,0,0,0" Text="Current user permissions" /><TextBlock x:Name="DocumentStatusText" DockPanel.Dock="Right" Foreground="{DynamicResource MutedForeground}" FontSize="{DynamicResource SmallTextSize}" Margin="12,0,0,0" /><TextBlock x:Name="StatusText" Text="Starting · no automatic script execution" FontSize="{DynamicResource SmallTextSize}" TextTrimming="CharacterEllipsis" /></DockPanel></Border>
+    <Border Grid.Row="3" Background="{DynamicResource ChromeBackground}" Padding="10,4" BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,1,0,0"><DockPanel><TextBlock x:Name="PermissionStatusText" DockPanel.Dock="Right" Foreground="{DynamicResource MutedForeground}" FontSize="{DynamicResource SmallTextSize}" Margin="12,0,0,0" Text="Current user permissions" /><TextBlock x:Name="DocumentStatusText" DockPanel.Dock="Right" Foreground="{DynamicResource MutedForeground}" FontSize="{DynamicResource SmallTextSize}" Margin="12,0,0,0" /><TextBlock x:Name="StatusText" Text="Starting · no automatic script execution" FontSize="{DynamicResource SmallTextSize}" TextTrimming="CharacterEllipsis" /></DockPanel></Border>
   </Grid>
-</UserControl>
+</local:WorkspaceView>

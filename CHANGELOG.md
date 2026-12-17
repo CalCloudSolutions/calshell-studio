@@ -2,6 +2,7 @@
 
 ## 1.1.0.0 - Development
 
+- Moved the client tabs below the main menu, reduced the header and toolbar height, and added independent sidebar and console toggles in View.
 - Added renameable client tabs with independent PowerShell workers, concurrent commands and tab-specific prompts, variables, output and trust.
 - Added encrypted tab profiles, per-client draft recovery and optional Microsoft Graph and Azure reconnection with target checks.
 - Preserved the separate standard and administrator profiles. Closing the app remembers open tabs, and closing an individual client forgets its profile.

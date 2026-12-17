@@ -12,8 +12,8 @@ public partial class ClientWorkspace
 
     private void InitializeAppearance()
     {
-        VersionText.Text = $"by CalCloud · {BuildVersion}";
-        ThemeBox.ItemsSource = ThemeManager.Preferences;
+        WorkspaceHeader.SetBinding(IsEnabledProperty, new System.Windows.Data.Binding(nameof(IsEnabled)) { Source = this });
+        VersionText.Text = BuildVersion;
         foreach (var theme in ThemeManager.Preferences)
         {
             var item = new MenuItem { Header = theme, IsCheckable = true };
@@ -21,11 +21,6 @@ public partial class ClientWorkspace
             ThemeMenu.Items.Add(item);
         }
         SyncThemeSelection();
-    }
-
-    private void Theme_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (ReferenceEquals(e.Source, ThemeBox) && ThemeBox.SelectedItem is string theme) SelectTheme(theme);
     }
 
     private void SelectTheme(string theme)
@@ -42,7 +37,6 @@ public partial class ClientWorkspace
 
     private void SyncThemeSelection()
     {
-        ThemeBox.SelectedItem = _settings.Theme;
         foreach (var item in ThemeMenu.Items.OfType<MenuItem>()) item.IsChecked = Equals(item.Header, _settings.Theme);
     }
 
@@ -107,6 +101,52 @@ public partial class ClientWorkspace
         else return false;
         e.Handled = true;
         return true;
+    }
+
+    private GridLength _sidebarWidth;
+    private GridLength _consoleHeight;
+
+    private void ToggleSidebar_Click(object sender, RoutedEventArgs e)
+    {
+        if (SidebarSplitter.Visibility == Visibility.Collapsed)
+        {
+            SidebarColumn.Width = _sidebarWidth;
+            SidebarColumn.MinWidth = 210;
+            SidebarGap.Width = new GridLength(5);
+            ExplorerContainer.Visibility = SidebarSplitter.Visibility = Visibility.Visible;
+            SidebarMenu.Header = "Hide sidebar";
+        }
+        else
+        {
+            if (VariablesPane.Visibility == Visibility.Visible) Variables_Click(sender, e);
+            _sidebarWidth = SidebarColumn.Width;
+            SidebarColumn.MinWidth = 0;
+            SidebarColumn.Width = SidebarGap.Width = new GridLength(0);
+            ExplorerContainer.Visibility = SidebarSplitter.Visibility = Visibility.Collapsed;
+            SidebarMenu.Header = "Show sidebar";
+            CurrentDocument?.Editor.Focus();
+        }
+    }
+
+    private void ToggleConsole_Click(object sender, RoutedEventArgs e)
+    {
+        if (ConsolePanel.Visibility == Visibility.Collapsed)
+        {
+            ConsoleRow.Height = _consoleHeight;
+            ConsoleRow.MinHeight = 120;
+            ConsoleGap.Height = new GridLength(5);
+            ConsolePanel.Visibility = ConsoleSplitter.Visibility = Visibility.Visible;
+            ConsoleMenu.Header = "Hide console";
+        }
+        else
+        {
+            _consoleHeight = ConsoleRow.Height;
+            ConsoleRow.MinHeight = 0;
+            ConsoleRow.Height = ConsoleGap.Height = new GridLength(0);
+            ConsolePanel.Visibility = ConsoleSplitter.Visibility = Visibility.Collapsed;
+            ConsoleMenu.Header = "Show console";
+            CurrentDocument?.Editor.Focus();
+        }
     }
 
     private void About_Click(object sender, RoutedEventArgs e) => CreateAboutWindow().ShowDialog();

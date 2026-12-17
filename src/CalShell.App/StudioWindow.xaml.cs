@@ -70,19 +70,32 @@ public partial class StudioWindow : Window
         if (Clients.SelectedItem is not ListBoxItem { Tag: ClientWorkspace next } tab) return;
         Active?.HideClient();
         Active = next;
+        HeaderHost.Content = next.WorkspaceHeader;
         next.ShowClient();
         UpdateTab(next);
         tab.BringIntoView();
         LayoutChanged();
     }
 
+    private sealed record ClientLabel(string Name, string Activity);
+
+    private void Clients_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (Clients.SelectedItem is ListBoxItem tab) tab.BringIntoView();
+    }
+
     internal void UpdateTab(ClientWorkspace client)
     {
         if (!_tabs.TryGetValue(client, out var tab)) return;
         var profile = client.Profile;
-        var label = profile.Name + " · " + client.Activity;
-        tab.Content = label;
-        tab.ToolTip = profile.Name + "\n" + (profile.Folder ?? "No workspace") +
+        var label = new ClientLabel(profile.Name, client.Activity);
+        if (!Equals(tab.Content, label))
+        {
+            tab.Content = label;
+            System.Windows.Automation.AutomationProperties.SetName(tab, label.Name + " - " + label.Activity);
+            if (client == Active) tab.BringIntoView();
+        }
+        tab.ToolTip = label.Name + " - " + label.Activity + "\n" + (profile.Folder ?? "No workspace") +
             (profile.Connection is { } t ? "\nTenant " + t.Tenant : "") + "\nDouble-click to rename";
         if (client != Active) return;
         TargetButton.IsEnabled = !client.Busy;

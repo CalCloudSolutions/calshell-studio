@@ -19,7 +19,13 @@ using Microsoft.Win32;
 
 namespace CalShell.App;
 
-public partial class ClientWorkspace : UserControl
+// The window hosts the active client's menu above the shared client strip.
+public class WorkspaceView : UserControl
+{
+    public DockPanel WorkspaceHeader { get; set; } = null!;
+}
+
+public partial class ClientWorkspace : WorkspaceView
 {
     private const string ScriptAssistReportUrl = "https://calcloud.me/contact";
 
@@ -798,6 +804,8 @@ public partial class ClientWorkspace : UserControl
     internal async void HandleKey(object sender, KeyEventArgs e)
     {
         if (TryHandleTextZoom(e)) return;
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.B) { e.Handled = true; ToggleSidebar_Click(sender, e); return; }
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.J) { e.Handled = true; ToggleConsole_Click(sender, e); return; }
         if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.F5) { e.Handled = true; RunScript_Click(sender, e); }
         else if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.F8) { e.Handled = true; RunSelection_Click(sender, e); }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.N) { e.Handled = true; New_Click(sender, e); }
