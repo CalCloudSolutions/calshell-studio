@@ -1,0 +1,17 @@
+<Window x:Class="CalShell.App.Views.UpdateWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PowerShell 7 update" Style="{StaticResource {x:Type Window}}"
+        Width="520" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <StackPanel Margin="20">
+    <TextBlock x:Name="Heading" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="{DynamicResource HeadingTextSize}" />
+    <TextBlock x:Name="Detail" TextWrapping="Wrap" Margin="0,12" />
+    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedForeground}"
+               Text="Save your work first. The installer may ask you to close PowerShell sessions. Restart CalShell after updating. You can revisit ignored versions from Help." />
+    <WrapPanel HorizontalAlignment="Right" Margin="0,16,0,0">
+      <Button Content="Ignore this version" Click="Ignore_Click" />
+      <Button Content="Later" IsCancel="True" />
+      <Button x:Name="Approve" Style="{StaticResource PrimaryButton}" Click="Approve_Click" />
+    </WrapPanel>
+  </StackPanel>
+</Window>

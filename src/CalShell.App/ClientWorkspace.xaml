@@ -29,7 +29,10 @@
           <MenuItem Header="Git panel" Click="ShowGit_Click" />
           <MenuItem Header="Script Assist" Click="ShowAi_Click" />
         </MenuItem>
-        <MenuItem Header="_Help"><MenuItem Header="About CalShell Studio" Click="About_Click" /></MenuItem>
+        <MenuItem Header="_Help">
+          <MenuItem Header="Update PowerShell 7..." Click="UpdatePowerShell_Click" />
+          <MenuItem Header="About CalShell Studio" Click="About_Click" />
+        </MenuItem>
       </Menu>
       <Grid x:Name="TargetPanel" Visibility="Collapsed" VerticalAlignment="Center" Margin="14,0,0,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>

@@ -7,6 +7,7 @@ internal sealed class LocalSettings
 {
     private bool _administrator;
     public string Theme { get; set; } = "System";
+    public string IgnoredPowerShellVersion { get; set; } = "";
     public string AiModel { get; set; } = "";
     public double EditorFontSize { get; set; } = 14;
     public int TextScale { get; set; } = 100;

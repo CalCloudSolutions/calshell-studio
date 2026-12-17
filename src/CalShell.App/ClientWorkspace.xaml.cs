@@ -430,9 +430,11 @@ public partial class ClientWorkspace : WorkspaceView
             if (_closingInProgress || _stopRequested) return;
             if (Profile.Connection is { } target)
             {
-                if (!connect && !HasConnection) { ShowInfo("Reconnect this client before running code."); return; }
+                if (!connect && !HasConnection) { ShowInfo("Reconnect this session before running code."); return; }
                 if (connect) AppendOutput(session.Engine.Id, "Host", $"Connecting {Profile.Name} to tenant {target.Tenant:D}…");
-                var check = await session.ExecuteAsync(target.Script(connect));
+                var services = connect ? await ClientConnection.DiscoverAsync(session) : _connections[session];
+                if (_closingInProgress || _stopRequested) return;
+                var check = await session.ExecuteAsync(target.Script(connect, services));
                 if (!check.Success || check.WasStopped)
                 {
                     AppendOutput(session.Engine.Id, "Host", "Microsoft context check failed or stopped. No user command ran. Reconnect to try again.");
@@ -443,8 +445,8 @@ public partial class ClientWorkspace : WorkspaceView
                 }
                 if (connect)
                 {
-                    _connections.Add(session);
-                    AppendOutput(session.Engine.Id, "Host", $"Verified Microsoft context for {target.Tenant:D}.");
+                    _connections.Add(session, services);
+                    AppendOutput(session.Engine.Id, "Host", $"Verified {services} context for {target.Tenant:D}.");
                     return;
                 }
                 if (_closingInProgress || _stopRequested) return;
@@ -609,7 +611,7 @@ public partial class ClientWorkspace : WorkspaceView
         if (_executionInProgress) { ShowInfo("Wait for the current command or stop it first."); return; }
         if (Profile.Connection is not null && !HasConnection)
         {
-            ShowInfo("Connect this client first. Your command is still in the input box.");
+            ShowInfo("Connect this session first. Your command is still in the input box.");
             return;
         }
         ConsoleInputBox.Clear();

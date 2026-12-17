@@ -15,29 +15,31 @@ public partial class ConnectionWindow : Window
         SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(this);
         Tenant.Text = client.Connection?.Tenant.ToString("D") ?? "";
         Subscription.Text = client.Connection?.Subscription?.ToString("D") ?? "";
-        Azure.IsChecked = client.Connection?.Subscription is not null;
-        Graph.IsChecked = client.Connection?.Graph == true;
+        ClearTarget.Visibility = client.Connection is null ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private void Clear_Click(object sender, RoutedEventArgs e) => DialogResult = true;
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
-        if (Azure.IsChecked == true || Graph.IsChecked == true)
+        if (!Guid.TryParse(Tenant.Text.Trim(), out var tenant) || tenant == Guid.Empty)
         {
-            if (!Guid.TryParse(Tenant.Text.Trim(), out var tenant) || tenant == Guid.Empty)
+            ErrorLabel.Text = "Enter a valid Microsoft Entra tenant ID.";
+            Tenant.Focus();
+            return;
+        }
+        Guid? subscription = null;
+        if (!string.IsNullOrWhiteSpace(Subscription.Text))
+        {
+            if (!Guid.TryParse(Subscription.Text.Trim(), out var id) || id == Guid.Empty)
             {
-                ErrorLabel.Text = "Enter the Microsoft Entra tenant ID as a GUID.";
-                Tenant.Focus();
-                return;
-            }
-            Guid subscription = default;
-            if (Azure.IsChecked == true && (!Guid.TryParse(Subscription.Text.Trim(), out subscription) || subscription == Guid.Empty))
-            {
-                ErrorLabel.Text = "Enter the Azure subscription ID as a GUID.";
+                ErrorLabel.Text = "Enter a valid subscription ID or leave it blank.";
                 Subscription.Focus();
                 return;
             }
-            Target = new ClientConnection(tenant, Azure.IsChecked == true ? subscription : null, Graph.IsChecked == true);
+            subscription = id;
         }
+        Target = new ClientConnection(tenant, subscription);
         DialogResult = true;
     }
 }

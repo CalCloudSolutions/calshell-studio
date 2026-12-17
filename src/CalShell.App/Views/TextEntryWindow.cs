@@ -24,6 +24,9 @@ internal sealed class TextEntryWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false; _secret = secret;
         var panel = new StackPanel { Margin = new Thickness(20) };
         panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14) });
+        // WPF's legacy selection adorner can obscure glyphs under an opaque brush.
+        _text.SelectionOpacity = 0.32;
+        _text.SetResourceReference(TextBox.SelectionBrushProperty, "AccentBrush");
         _text.Text = initialValue;
         panel.Children.Add(secret ? _password : _text);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };

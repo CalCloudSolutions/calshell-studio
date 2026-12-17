@@ -1,28 +1,27 @@
 <Window x:Class="CalShell.App.Views.ConnectionWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="540" SizeToContent="Height" MaxHeight="640" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+        Style="{StaticResource {x:Type Window}}" Width="540" SizeToContent="Height" MaxHeight="640" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
   <DockPanel Margin="20">
     <StackPanel DockPanel.Dock="Bottom">
       <TextBlock x:Name="ErrorLabel" TextWrapping="Wrap" Foreground="{DynamicResource WarningForeground}" />
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+      <WrapPanel HorizontalAlignment="Right" Margin="0,8,0,0">
+        <Button x:Name="ClearTarget" Content="Use local session" Click="Clear_Click" Margin="0,3,12,3" />
         <Button Content="Cancel" IsCancel="True" />
-        <Button Content="Save" Style="{StaticResource PrimaryButton}" IsDefault="True" Click="Save_Click" />
-      </StackPanel>
+        <Button Content="Connect" Style="{StaticResource PrimaryButton}" IsDefault="True" Click="Save_Click" />
+      </WrapPanel>
     </StackPanel>
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel>
         <TextBlock Text="Microsoft connection" FontWeight="SemiBold" FontSize="{DynamicResource HeadingTextSize}" />
-        <TextBlock Text="Choose services to connect and check before each run. Leave both off for a local session or your own sign-in commands." TextWrapping="Wrap" Margin="0,6,0,10" />
-        <CheckBox x:Name="Graph" Content="Microsoft Graph (User.Read)" />
-        <CheckBox x:Name="Azure" Content="Azure PowerShell (Az.Accounts)" />
-        <Label Target="{Binding ElementName=Tenant}" Content="_Tenant ID" />
+        <TextBlock Text="Connect this session to a Microsoft Entra tenant." TextWrapping="Wrap" Margin="0,6,0,12" />
+        <Label Target="{Binding ElementName=Tenant}" Content="Client _tenant ID" />
         <TextBox x:Name="Tenant" MaxLength="38" />
-        <Label Target="{Binding ElementName=Subscription}" Content="Azure _subscription ID" />
-        <TextBox x:Name="Subscription" IsEnabled="{Binding IsChecked, ElementName=Azure}" MaxLength="38" />
-        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedForeground}" Margin="0,14,0,12"
-                   Text="Only IDs and service choices are remembered with this profile. Reopen the client, trust its folder and select Connect to use Microsoft sign-in. MFA may be required. Install the selected modules in the chosen engine first." />
-        <TextBlock TextWrapping="Wrap" Text="A client tab uses your Windows account. Other modules and scripts can still access shared files and saved sign-ins. Always verify the target before making changes." Margin="0,0,0,10" />
+        <Label Target="{Binding ElementName=Subscription}" Content="Azure _subscription ID (optional)" Margin="0,8,0,0" />
+        <TextBox x:Name="Subscription" MaxLength="38" />
+        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedForeground}" Margin="0,8,0,14"
+                   Text="Leave blank to switch subscriptions within this tenant. Check the active subscription before making changes." />
+        <TextBlock TextWrapping="Wrap" Text="Connect signs in through the installed Microsoft Graph and Azure PowerShell modules. Each may prompt for sign-in. CalShell remembers the IDs only." />
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

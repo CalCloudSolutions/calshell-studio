@@ -34,7 +34,7 @@ public partial class StudioWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         ClientLayout? layout = null;
-        try { layout = _store.ReadLayout(); }
+        try { layout = _store.ReadLayout()?.WithSessionNames(); }
         catch
         {
             _readOnlyLayout = true;
@@ -45,11 +45,12 @@ public partial class StudioWindow : Window
         if (_approved) return;
         Loading.Visibility = Visibility.Collapsed;
         // The first profile inherits the previous single-window draft recovery location.
-        foreach (var profile in layout?.Tabs ?? [new ClientProfile(_readOnlyLayout ? Guid.NewGuid() : Guid.Empty, "Client 1")])
+        foreach (var profile in layout?.Tabs ?? [new ClientProfile(_readOnlyLayout ? Guid.NewGuid() : Guid.Empty, "Session_1")])
             AddClient(profile);
         Clients.SelectedItem = _tabs.First(t => layout is null || t.Key.Profile.Id == layout.Active).Value;
         Actions.IsEnabled = _ready = true;
         LayoutChanged();
+        _ = CheckPowerShellAsync(manual: false);
     }
 
     private ListBoxItem AddClient(ClientProfile profile)
@@ -101,7 +102,7 @@ public partial class StudioWindow : Window
         TargetButton.IsEnabled = !client.Busy;
         ConnectButton.Visibility = profile.Connection is null ? Visibility.Collapsed : Visibility.Visible;
         ConnectButton.IsEnabled = !client.Busy;
-        ConnectButton.Content = client.HasConnection ? "Reconnect" : "Connect";
+        ConnectButton.Content = client.HasConnection ? "Disconnect" : "Connect";
         ConnectButton.ToolTip = profile.Connection is { } target ? $"Microsoft tenant {target.Tenant:D}" : null;
     }
 
@@ -120,24 +121,25 @@ public partial class StudioWindow : Window
         }
     }
 
-    private string? AskName(ClientWorkspace? client)
+    private string? AskName(ClientWorkspace client)
     {
-        var n = 1;
-        bool Taken(string name) => _tabs.Keys.Any(t => t != client && string.Equals(name, t.Profile.Name, StringComparison.OrdinalIgnoreCase));
-        while (Taken("Client " + n)) n++;
-        var dialog = new TextEntryWindow(client is null ? "New client tab" : "Rename client tab",
-            "Choose a unique client name (1-48 characters). The name is a label only. It does not change your sign-in or tenant.",
-            initialValue: client?.Profile.Name ?? "Client " + n, acceptLabel: client is null ? "Create" : "Rename") { Owner = this };
+        var dialog = new TextEntryWindow("Rename session",
+            "Choose a unique session name (1-48 characters). Renaming keeps the current tenant and sign-in.",
+            initialValue: client.Profile.Name, acceptLabel: "Rename") { Owner = this };
         if (dialog.ShowDialog() != true) return null;
         var name = dialog.Response.Trim();
-        if (ClientProfile.ValidName(name) && !Taken(name)) return name;
-        MessageBox.Show(this, "Choose a unique, non-empty client name with up to 48 visible characters.", "Client name");
+        if (ClientProfile.ValidName(name) && !_tabs.Keys.Any(t => t != client &&
+            string.Equals(name, t.Profile.Name, StringComparison.OrdinalIgnoreCase))) return name;
+        MessageBox.Show(this, "Choose a unique, non-empty session name with up to 48 visible characters.", "Session name");
         return null;
     }
 
     private void New_Click(object sender, RoutedEventArgs e)
     {
-        if (AskName(null) is { } name) Clients.SelectedItem = AddClient(new ClientProfile(Guid.NewGuid(), name));
+        var names = _tabs.Keys.Select(t => t.Profile.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var n = 1;
+        while (names.Contains("Session_" + n)) n++;
+        Clients.SelectedItem = AddClient(new ClientProfile(Guid.NewGuid(), "Session_" + n));
     }
 
     private void Rename_Click(object sender, RoutedEventArgs e)
@@ -149,12 +151,17 @@ public partial class StudioWindow : Window
     {
         if (Active is not { Busy: false } client) return;
         var dialog = new ConnectionWindow(client.Profile) { Owner = this };
-        if (dialog.ShowDialog() == true) await client.ChangeTargetAsync(dialog.Target);
+        if (dialog.ShowDialog() != true) return;
+        await client.ChangeTargetAsync(dialog.Target);
+        if (dialog.Target != null && client.Profile.Connection == dialog.Target && client == Active && !client.HasConnection)
+            await client.ConnectAsync();
     }
 
     private async void Connect_Click(object sender, RoutedEventArgs e)
     {
-        if (Active is { } client) await client.ConnectAsync();
+        if (Active is not { Busy: false } client) return;
+        if (client.HasConnection) await client.DisconnectAsync();
+        else await client.ConnectAsync();
     }
 
     internal async void LayoutChanged()
@@ -170,11 +177,11 @@ public partial class StudioWindow : Window
         try
         {
             var profiles = Clients.Items.Cast<ListBoxItem>().Select(t => ((ClientWorkspace)t.Tag).Profile).ToArray();
-            await _store.SaveLayoutAsync(new ClientLayout(Active.Profile.Id, profiles));
+            await _store.SaveLayoutAsync(new ClientLayout(Active.Profile.Id, profiles) { NamingVersion = 1 });
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Your client tabs could not be saved. " + ex.Message, "Client profiles");
+            MessageBox.Show(this, "Your session tabs could not be saved. " + ex.Message, "Client profiles");
         }
     }
 
@@ -197,7 +204,7 @@ public partial class StudioWindow : Window
     {
         if (_closing || Active is not { } client) return;
         if (MessageBox.Show(this, $"End {client.Profile.Name} and forget its saved tab? Close the application instead to keep this profile.",
-            "Close client tab", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            "Close session tab", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         await CloseClientsAsync(client);
     }
 
@@ -216,7 +223,7 @@ public partial class StudioWindow : Window
         ClientWorkspace[] closing = single is null ? _tabs.Keys.ToArray() : [single];
         try
         {
-            // Collect all decisions first. A later Cancel must leave the other client tabs intact.
+            // Collect all decisions first. A later Cancel must leave the other session tabs intact.
             foreach (var client in closing)
                 if (!await client.ConfirmCloseAsync()) return;
             if (single is null) await SaveLayoutAsync();
@@ -232,7 +239,7 @@ public partial class StudioWindow : Window
             Clients.Items.Remove(_tabs[single]);
             _tabs.Remove(single);
             Workspaces.Children.Remove(single);
-            if (_tabs.Count == 0) AddClient(new ClientProfile(Guid.NewGuid(), "Client 1"));
+            if (_tabs.Count == 0) AddClient(new ClientProfile(Guid.NewGuid(), "Session_1"));
             Clients.SelectedIndex = Math.Min(index, Clients.Items.Count - 1);
             await SaveLayoutAsync();
         }

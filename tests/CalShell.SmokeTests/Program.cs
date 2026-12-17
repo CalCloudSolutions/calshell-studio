@@ -31,11 +31,34 @@ catch (Exception error)
 
 static void OfflineChecks()
 {
+    const string release = """{"tag_name":"v7.7.2","draft":false,"prerelease":false}""";
+    var latest = PowerShellUpdates.Parse(release);
+    var current = new Version(7, 7, 1);
+    Assert(PowerShellUpdates.ShouldOffer(current, latest, "7.7.1", false)
+        && !PowerShellUpdates.ShouldOffer(current, latest, "7.7.2", false)
+        && PowerShellUpdates.ShouldOffer(current, latest, "7.7.2", true)
+        && !PowerShellUpdates.ShouldOffer(latest, latest, "", true)
+        && !PowerShellUpdates.ShouldOffer(latest, current, "", false), "Ignore one stable update and allow manual recheck");
+    foreach (var bad in new[] { release.Replace("false", "true"), release.Replace("7.7.2", "8.0.0"), release.Replace("7.7.2","7.7.2-preview") })
+    {
+        try { PowerShellUpdates.Parse(bad); throw new Exception("Accepted invalid release"); }
+        catch (InvalidDataException) { }
+    }
+    Assert(EngineDiscovery.IsStablePackageName("Microsoft.PowerShell_7.7.1.0_x64__8wekyb3d8bbwe")
+        && !EngineDiscovery.IsStablePackageName("Microsoft.PowerShellPreview_7.7.1.0_x64__8wekyb3d8bbwe")
+        && !EngineDiscovery.IsStablePackageName("Microsoft.PowerShell_7.7.1.0_x64__other"),
+        "Recognize only stable PowerShell packages from Microsoft");
     var tenant = Guid.NewGuid();
-    var target = new ClientConnection(tenant, Guid.NewGuid(), true);
+    var target = new ClientConnection(tenant, Guid.NewGuid());
     var first = new ClientProfile(Guid.Empty, "Client A", @"C:\Scripts", "pwsh", target);
     var second = new ClientProfile(Guid.NewGuid(), "Client B");
     var layout = new ClientLayout(second.Id, [first, second]);
+    var legacy = new ClientLayout(first.Id, [first with { Name = "Client 1" }, second]);
+    var migrated = legacy.WithSessionNames();
+    Assert(migrated.Tabs[0].Name == "Session_1" && migrated.Tabs[1] == second &&
+        (legacy with { Tabs = [legacy.Tabs[0], second with { Name = "session_1" }] }).WithSessionNames().IsValid() &&
+        (legacy with { NamingVersion = 1 }).WithSessionNames().Tabs[0].Name == "Client 1",
+        "Default session names migrate once, preserving custom names and avoiding collisions");
     var saved = JsonSerializer.Serialize(layout);
     var restored = JsonSerializer.Deserialize<ClientLayout>(saved)!;
     Assert(restored.IsValid() && restored.Active == second.Id && restored.Tabs.SequenceEqual(layout.Tabs),
@@ -43,10 +66,17 @@ static void OfflineChecks()
     Assert(!new ClientLayout(first.Id, [first, second with { Name = "client a" }]).IsValid()
         && !new ClientLayout(first.Id, [first, first with { Name = "Other" }]).IsValid()
         && !ClientProfile.ValidName(" ") && !ClientProfile.ValidName("A\nB"), "Reject ambiguous client names and identities");
-    Assert(!new ClientConnection(Guid.Empty, null, true).Valid && !new ClientConnection(tenant, null, false).Valid
-        && !new ClientConnection(tenant, Guid.Empty, true).Valid, "Reject missing and empty Microsoft identifiers");
-    Assert(!target.Script(false).Contains("Connect-") && target.Script(true).Contains("-ContextScope Process")
-        && target.Script(true).Contains("-Scope Process") && target.Script(true).Contains("-Scopes 'User.Read'"),
+    Assert(!new ClientConnection(Guid.Empty).Valid && new ClientConnection(tenant).Valid
+        && !new ClientConnection(tenant, Guid.Empty).Valid, "Reject missing and empty Microsoft identifiers");
+    const MicrosoftServices both = MicrosoftServices.Azure | MicrosoftServices.Graph;
+    var unpinned = new ClientConnection(tenant);
+    Assert(!unpinned.Script(true, MicrosoftServices.Azure).Contains("-Subscription") &&
+        !unpinned.Script(true, MicrosoftServices.Azure).Contains("Connect-MgGraph") &&
+        !unpinned.Script(true, MicrosoftServices.Graph).Contains("Connect-AzAccount"), "Optional subscription and independent module availability");
+    try { target.Script(true, MicrosoftServices.Graph); throw new Exception("Accepted a subscription without Azure"); }
+    catch (InvalidOperationException) { }
+    Assert(!target.Script(false, both).Contains("Connect-") && target.Script(true, both).Contains("-ContextScope Process")
+        && target.Script(true, both).Contains("-Scope Process") && target.Script(true, both).Contains("-Scopes 'User.Read'"),
         "Connection checks do not sign in and connection requests are process scoped");
 
     var status = GitService.ParsePorcelain("## main...origin/main\0R  new name.ps1\0old name.ps1\0?? line\nbreak.ps1\0 M unchanged name.ps1\0");
@@ -247,6 +277,17 @@ static async Task EngineChecksAsync(string executable)
                     "Stopping background input preserves client B for immediate reuse");
             }
             await CheckClientTargetsAsync(other, otherOutput);
+
+            // Only module metadata is probed. The temporary module path belongs to this disposable worker.
+            var moduleDir = Directory.CreateDirectory(Path.Combine(folder, "fake-modules")).FullName;
+            foreach (var module in new[] { "Az.Accounts", "Microsoft.Graph.Authentication" })
+            {
+                var dir = Directory.CreateDirectory(Path.Combine(moduleDir, module)).FullName;
+                await File.WriteAllTextAsync(Path.Combine(dir, module + ".psd1"), "@{ ModuleVersion = '1.0.0' }");
+            }
+            var probe = await RunAsync(other, otherOutput, "$env:PSModulePath = '" + moduleDir.Replace("'", "''") + "'");
+            Assert(probe.Result.Success && await ClientConnection.DiscoverAsync(other) == (MicrosoftServices.Azure | MicrosoftServices.Graph),
+                "Discover both providers in the selected engine without connecting");
         }
 
         var streams = await RunAsync(session, output,
@@ -356,17 +397,24 @@ static async Task CheckClientTargetsAsync(PowerShellSession session, ConcurrentQ
         } | Import-Module -Global
         """);
     Assert(setup.Result.Success, "Prepare offline Microsoft context fixtures");
-    async Task<bool> Check(ClientConnection target, bool connect = false)
+    const MicrosoftServices both = MicrosoftServices.Azure | MicrosoftServices.Graph;
+    async Task<bool> Check(ClientConnection target, bool connect = false, MicrosoftServices services = both)
     {
-        var script = target.Script(connect).Replace(@"Az.Accounts\", @"CalShellSyntheticAzure\")
+        var script = target.Script(connect, services).Replace(@"Az.Accounts\", @"CalShellSyntheticAzure\")
             .Replace(@"Microsoft.Graph.Authentication\", @"CalShellSyntheticGraph\");
         return (await RunAsync(session, output, script)).Result.Success;
     }
-    var profile = new ClientConnection(Guid.NewGuid(), Guid.NewGuid(), true);
+    var profile = new ClientConnection(Guid.NewGuid(), Guid.NewGuid());
     Assert(await Check(profile, true) && await Check(profile), "Process-scoped Azure and Graph contexts verified with synthetic providers");
     Assert(!await Check(profile with { Tenant = Guid.NewGuid(), Subscription = null })
         && !await Check(profile with { Subscription = Guid.NewGuid() })
-        && !await Check(profile with { Tenant = Guid.NewGuid(), Graph = false }), "Reject mismatched Graph tenant, Azure subscription and Azure tenant");
+        && !await Check(profile with { Tenant = Guid.NewGuid() }, services: MicrosoftServices.Azure)
+        && !await Check(new ClientConnection(Guid.NewGuid()), services: MicrosoftServices.Graph), "Reject mismatched Graph tenant, Azure subscription and Azure tenant");
+    var flexible = new ClientConnection(profile.Tenant);
+    Assert(await Check(flexible, true) && await Check(flexible)
+        && await Check(profile, true) && await Check(flexible)
+        && !await Check(new ClientConnection(Guid.NewGuid()), services: MicrosoftServices.Azure),
+        "Unpinned sessions accept subscription changes only within the target tenant");
 }
 
 static async Task<(ExecutionResult Result, string Text, SessionOutput[] Entries)> RunAsync(

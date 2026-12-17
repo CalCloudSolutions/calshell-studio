@@ -2,6 +2,8 @@
 
 ## 1.1.0.0 - Development
 
+- Added approval-based PowerShell 7 update checks at launch and in Help, with per-version dismissal.
+- Added numbered session names, a tenant-only connection option, automatic provider detection and session disconnect. Improved dark mode in the connection and rename dialogs.
 - Moved the client tabs below the main menu, reduced the header and toolbar height, and added independent sidebar and console toggles in View.
 - Added renameable client tabs with independent PowerShell workers, concurrent commands and tab-specific prompts, variables, output and trust.
 - Added encrypted tab profiles, per-client draft recovery and optional Microsoft Graph and Azure reconnection with target checks.

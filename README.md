@@ -24,7 +24,7 @@ The repository contains the Windows application, execution bridge, Git and OpenA
 | Area | Initial implementation target | Follow-on work |
 | --- | --- | --- |
 | Editing | Tabs, open/save, PowerShell highlighting and PowerShell 7 suggestions with Ctrl+Space, F5/F8 | PowerShell Editor Services navigation and diagnostics |
-| Engines | Installed PowerShell 7 and OS-provided Windows PowerShell 5.1 | Additional explicitly configured installations; update UI |
+| Engines | Installed PowerShell 7 and OS-provided Windows PowerShell 5.1 | Additional explicitly configured installations |
 | Sessions | Concurrent client tabs, variables, output streams, prompts, cancellation and restart | Full terminal/ConPTY support and remoting |
 | Workspace | Local folders, bounded explorer, explicit trust, document recovery | Search and favourites |
 | Git | Status, diff, explicit stage/commit/fetch/pull/push, HTTPS GitHub clone | Repository picker and pull-request integration |
@@ -45,6 +45,12 @@ The [feature status](docs/feature-status.md), [product specification](docs/produ
 
 PowerShell is deliberately not embedded in the application. Runtime versions can be maintained independently. The latest stable PowerShell release verified during initial planning was 7.7.0 on 2026-12-03; consult the [official releases](https://github.com/PowerShell/PowerShell/releases) for current versions.
 
+## PowerShell 7 updates
+
+At launch CalShell checks the public PowerShell release feed on GitHub in the background. It compares the latest stable PowerShell 7 version with the newest supported engine found under Program Files or registered in the standard WindowsApps directory. Offline failures are silent at startup. Use **Help > Update PowerShell 7** for a manual check, including a version you previously ignored.
+
+**Later** defers the prompt to the next launch. **Ignore this version** skips that release. **Update** starts WinGet for the Microsoft PowerShell MSIX package after your approval. The package can install alongside a separate MSI installation. Save your work and finish running commands first. Restart CalShell after installation and check the engine selected in each session. Administrator windows and machines without WinGet offer Microsoft's installation guide.
+
 ## Appearance and Script Assist
 
 Choose **View > Theme** to change the colour scheme. **Terminal Green** pairs green text with dark surfaces. Use **View > Text size** or press **Ctrl++**, **Ctrl+-**, or **Ctrl+0** to enlarge, reduce, or reset text across the editor, console, and app controls.
@@ -55,11 +61,12 @@ To connect Script Assist, open the panel and follow **Connect OpenAI**. Create a
 
 ## Client tabs in 1.1.0.0
 
-1. Use **Rename** or double-click the first client tab. Choose **+ New client** (Ctrl+T) for each additional client. Ctrl+Tab and Ctrl+Shift+Tab switch clients. The editor tabs below the client strip are documents in the selected client.
+1. Use **+ New Session** (Ctrl+T) to create Session_1, Session_2 and so on. Double-click a tab or choose **Rename** for a client label. Ctrl+Tab and Ctrl+Shift+Tab switch sessions. Each has its own document tabs.
 2. Open a folder in each client. Review it before granting trust. Each client gets independent editor state, variables, prompts, console output and PowerShell processes. A command can run in each client at the same time. Within one client, run one command at a time. **Stop** and **Restart** affect the selected client and engine.
-3. For a Microsoft connection, choose **Connection** and select the services to use. Microsoft Graph requires the Microsoft.Graph.Authentication module and a tenant GUID. Azure requires Az.Accounts plus tenant and subscription GUIDs. Install the modules separately in the selected engine. Graph initially requests only `User.Read`. Your scripts may need additional delegated permissions.
-4. Select **Connect** and confirm the workspace. A configured client checks its Microsoft module contexts before F5, F8 or console execution. A failed check blocks that command and closes that engine session. A script can still change context during execution or use another provider. Check target and account before administrative work.
-5. Close the application to keep the tabs. On reopening, choose **Trust and connect** in a restored workspace. The Microsoft sign-in flow may reuse an available Windows sign-in or request authentication and MFA. Select **Close tab** (Ctrl+Shift+W) to end that client and forget its profile.
+3. Open **Connection**, enter the tenant ID and select **Connect**. Enter an Azure subscription ID to pin it or leave it blank to switch subscriptions within the same tenant. CalShell detects Az.Accounts and Microsoft.Graph.Authentication in the selected engine and signs in through each installed provider. Install at least one separately. A pinned subscription requires Az.Accounts. Graph starts with User.Read. Other services and scopes may require their own login or consent.
+4. Confirm workspace trust and complete any sign-in prompts. CalShell checks the connected providers' tenant IDs and any pinned subscription before F5, F8 or console execution. A failed check blocks that command and closes that engine session. A script can still change context during execution. Check the account and active subscription before changes. A provider may require fresh authentication even when a local context exists.
+5. **Disconnect** ends this tab's PowerShell processes and clears variables and console output. It keeps the session name, IDs and open scripts. Use **Connection > Use local session** to remove the saved target.
+6. Close the application to keep the tabs. On reopening, choose **Trust and connect** in a restored workspace. The Microsoft sign-in flow may reuse an available Windows sign-in or request authentication and MFA. Select **Close tab** (Ctrl+Shift+W) to end that client and forget its profile.
 
 The encrypted local profile remembers the display name, folder, engine, selected tab, and optional Microsoft targets. Variables, console output, trust decisions, live processes and authentication tokens are excluded. Network folders may require reopening manually. Renaming is cosmetic. Changing the Microsoft target resets that client's sessions. Leave both services unchecked for manual sign-in.
 

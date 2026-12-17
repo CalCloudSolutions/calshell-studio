@@ -10,19 +10,18 @@ namespace CalShell.App;
 
 public partial class ClientWorkspace
 {
-    private readonly HashSet<PowerShellSession> _connections = [];
+    private readonly Dictionary<PowerShellSession, MicrosoftServices> _connections = [];
     private (PowerShellSession Session, PromptRequest Request)? _prompt;
     private bool _stopRequested;
     internal bool HasConnection => SelectedEngine is { } engine && _sessions.TryGetValue(engine.Id, out var session)
-        && session.IsRunning && _connections.Contains(session);
+        && session.IsRunning && _connections.ContainsKey(session);
 
     private void UpdateTarget()
     {
         var target = Profile.Connection;
         TargetPanel.Visibility = target is null ? Visibility.Collapsed : Visibility.Visible;
         if (target is null) return;
-        var services = target.Subscription is null ? "Graph" : target.Graph ? "Azure + Graph" : "Azure";
-        TargetStatus.Text = services + " · " + (HasConnection ? "Context checked on last run" : "Sign-in required");
+        TargetStatus.Text = HasConnection ? "Connected · " + _connections[_sessions[SelectedEngine!.Id]] : "Sign-in required";
         TargetTenant.Text = "Tenant " + target.Tenant.ToString("D");
         TargetPanel.ToolTip = TargetTenant.Text + (target.Subscription is { } sub ? "\nSubscription " + sub.ToString("D") : "");
     }
@@ -99,8 +98,45 @@ public partial class ClientWorkspace
         }
     }
 
-    internal Task ConnectAsync() => Busy || Profile.Connection is null
-        ? Task.CompletedTask : ExecuteAsync("", connect: true);
+    internal async Task DisconnectAsync()
+    {
+        if (Busy || !HasConnection) return;
+        if (MessageBox.Show(_host,
+            $"Disconnect {Profile.Name}? This ends this tab's PowerShell processes and clears its variables and console. The tenant settings and open scripts are kept. Other tabs stay connected.",
+            "Disconnect session", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        await EndConnectionAsync();
+    }
+
+    private async Task EndConnectionAsync()
+    {
+        // Retire only this tab's workers. Provider-wide sign-out can affect other tabs.
+        _closingInProgress = true;
+        IsEnabled = false;
+        _host.UpdateTab(this);
+        try
+        {
+            await WaitForVariableReadAsync();
+            await CloseSessionsAsync();
+            StatusText.Text = "Disconnected. Select Connect to sign in again.";
+        }
+        finally
+        {
+            _closingInProgress = false;
+            IsEnabled = true;
+            RefreshSessionStatus();
+        }
+    }
+
+    internal async Task ConnectAsync()
+    {
+        if (Busy || HasConnection || Profile.Connection is null) return;
+        if (_workspace is null)
+        {
+            var dialog = new OpenFolderDialog { Title = $"Choose a workspace for {Profile.Name} before signing in" };
+            if (dialog.ShowDialog(_host) != true || !await SetWorkspaceAsync(dialog.FolderName)) return;
+        }
+        if (IsCurrent && !Busy) await ExecuteAsync("", connect: true);
+    }
 
     private void ShowPrompt(PowerShellSession session, PromptRequest request)
     {

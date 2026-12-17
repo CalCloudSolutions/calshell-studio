@@ -17,11 +17,11 @@
       </Border.Resources>
       <DockPanel x:Name="Actions" IsEnabled="False">
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="8,0,0,0">
-          <Button Content="+ New client" Click="New_Click" ToolTip="New client tab (Ctrl+T)" />
-          <Button Content="Rename" Click="Rename_Click" ToolTip="Rename this client or double-click its tab" />
-          <Button x:Name="TargetButton" Content="Connection" Click="Connection_Click" ToolTip="Remember the Microsoft tenant and services for this tab" />
+          <Button Content="+ New Session" Click="New_Click" ToolTip="New session (Ctrl+T)" />
+          <Button Content="Rename" Click="Rename_Click" ToolTip="Rename this session or double-click its tab" />
+          <Button x:Name="TargetButton" Content="Connection" Click="Connection_Click" ToolTip="Set the tenant and optional Azure subscription for this session" />
           <Button x:Name="ConnectButton" Content="Connect" Click="Connect_Click" Style="{StaticResource PrimaryButton}" Margin="2,1" MinHeight="26" Padding="9,3" />
-          <Button Content="Close tab" Click="CloseTab_Click" ToolTip="End this client's sessions and forget its profile (Ctrl+Shift+W)" />
+          <Button Content="Close tab" Click="CloseTab_Click" ToolTip="End this session and forget its profile (Ctrl+Shift+W)" />
         </StackPanel>
         <ListBox x:Name="Clients" SelectionChanged="Client_Changed" SizeChanged="Clients_SizeChanged"
                  FontSize="{DynamicResource BodyTextSize}" AutomationProperties.Name="PowerShell clients"
