@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <None Update="Runtime/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <InternalsVisibleTo Include="CalShell.SmokeTests" />
   </ItemGroup>
 </Project>
