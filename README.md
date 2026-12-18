@@ -1,12 +1,14 @@
 # CalShell Studio
 
-MSIX development packaging: see [Microsoft Store packaging](docs/msix-packaging.md) for the unsigned self-contained x64 candidate, retained portable ZIP, automated checks and outstanding installation/certification tests. No Store submission or publication is performed by CI.
+[![Get CalShell Studio from the Microsoft Store](https://get.microsoft.com/images/en-us%20dark.svg)](https://apps.microsoft.com/detail/9PJ5JX65220H)
+
+**[Download free from the Microsoft Store](https://apps.microsoft.com/detail/9PJ5JX65220H)** · Windows x64 · [Privacy policy](PRIVACY.md)
 
 **A PowerShell workspace by CalCloud.**
 
 A native Windows scripting workbench with separate PowerShell 7 and Windows PowerShell 5.1 sessions, a local script explorer, explicit Git workflows, optional Script Assist, and configurable themes and text size.
 
-**Status: early development.** Check the [Windows build results](https://github.com/CalCloudSolutions/calshell-studio/actions) before downloading an artifact. The package version is displayed in the app header and under **Help > About CalShell Studio**.
+**[Source version 1.1.2.0](CHANGELOG.md)** adds independent session tabs, optional tenant connections, wrapped console output with copy and export, and a restart prompt after a verified PowerShell 7 upgrade. The Microsoft Store version can differ during certification and rollout. Check your installed version under **Help > About CalShell Studio**.
 
 ## Design principles
 
@@ -30,7 +32,7 @@ The repository contains the Windows application, execution bridge, Git and OpenA
 | Git | Status, diff, explicit stage/commit/fetch/pull/push, HTTPS GitHub clone | Repository picker and pull-request integration |
 | Script Assist | Optional OpenAI script and command drafting, selected-code explanation and review, and proposed edits | Approved Azure, Copilot SDK and local-model adapters |
 | Appearance | Light, dark, and system themes | Accessibility audit and UI polish |
-| Distribution | Windows build artifacts | Signed installer, verified updater and stable releases |
+| Distribution | [Microsoft Store](https://apps.microsoft.com/detail/9PJ5JX65220H) and portable ZIP builds | Signed installer, verified updater and stable releases |
 
 The [feature status](docs/feature-status.md), [product specification](docs/product-spec.md), and [roadmap](docs/roadmap.md) describe the current feature set and the planned language services.
 
@@ -93,6 +95,8 @@ In the portable edition or the administrator VM test package, choose **Open as a
 The Store candidate runs with standard permissions. Windows CI builds a separate unsigned VM test package with the elevation capability so it can be tested under the existing VM test identity. Microsoft requires approval for that capability in any Store submission. [Microsoft capability documentation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/app-capability-declarations)
 
 ## Build
+
+For development builds, see [Microsoft Store packaging](docs/msix-packaging.md) for the unsigned MSIX, portable ZIP and automated checks. CI does not publish to the Store.
 
 From a reviewed checkout on a Windows development machine:
 

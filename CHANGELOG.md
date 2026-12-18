@@ -1,17 +1,17 @@
 # Changelog
 
-## 1.1.2.0 - VM testing
+## 1.1.2.0 - 2026-12-18
 
 - Added a restart prompt when CalShell detects a working, newer PowerShell 7 installation. Choose Later to keep working and use Help > Restart CalShell when ready.
 - Restart checks all tabs for unsaved work and saves the session layout before closing.
 
-## 1.1.1.0 - VM testing
+## 1.1.1.0 - Preview
 
 - Replaced the WinGet upgrade path with a verified PowerShell MSIX download and Windows App Installer confirmation.
 - Added a device code retry for account pickers that require a window handle. Each session still checks its Microsoft tenant and optional pinned subscription.
 - Wrapped console output and added Copy all and UTF-8 text export for the selected session and engine.
 
-## 1.1.0.0 - Development
+## 1.1.0.0 - Preview
 
 - Added approval-based PowerShell 7 update checks at launch and in Help, with per-version dismissal.
 - Added numbered session names, a tenant-only connection option, automatic provider detection and session disconnect. Improved dark mode in the connection and rename dialogs.
