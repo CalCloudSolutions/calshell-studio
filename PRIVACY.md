@@ -16,11 +16,15 @@ You can access and manage saved scripts in the folders where you saved them. You
 
 CalShell saves open client names, tab order, selected tab, folder paths, engine choices and optional tenant and subscription identifiers on this computer using DPAPI for your Windows account. Closing the application retains those profiles. Close an individual client tab to remove its profile. Recovery drafts are kept separately for each client. Avoid writing passwords or tokens into scripts or tab names.
 
-Client profiles exclude trust decisions, PowerShell variables, output, passwords and authentication tokens. When you choose to connect, the installed Microsoft modules communicate with Microsoft to sign you in. CalShell requests process-scoped contexts. Windows and the modules may retain sign-in information independently. Closing a client tab does not revoke those credentials. Review the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement) for information about Microsoft services.
+Client profiles exclude trust decisions, PowerShell variables, output, passwords and authentication tokens. When you choose to connect, the installed Microsoft modules communicate with Microsoft to sign you in. CalShell requests process-scoped contexts. If the account picker needs a window handle that the session cannot provide, CalShell retries that sign-in with Microsoft's device code flow. Complete only sign-ins you initiated and keep the code private. Windows and the modules may retain sign-in information independently. Closing a client tab does not revoke those credentials. Review the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement) for information about Microsoft services.
 
 ## PowerShell 7 update checks
 
-At startup and when you check for updates in Help, CalShell contacts the public PowerShell release API on GitHub. GitHub receives standard network information such as your IP address and the CalShell application name. The app compares versions locally and sends no scripts, tenant IDs, credentials or installed PowerShell versions in this request. Ignored versions are stored in local preferences. If you approve an update, Windows Package Manager contacts its package sources. See the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+At startup and when you check for updates in Help, CalShell contacts the public PowerShell release API on GitHub. GitHub receives standard network information such as your IP address and the CalShell application name. The app compares versions locally and sends no scripts, tenant IDs, credentials or installed PowerShell versions in this request. Ignored versions are stored in local preferences. On approval, CalShell downloads the official PowerShell package from GitHub to a temporary folder on your computer. It checks the file size and SHA-256 digest against the release metadata before opening Windows App Installer. The package can remain in that folder after installation. See the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+
+## Console output
+
+**Copy all** places the displayed output on the Windows clipboard. **Export** saves it as a plain text file where you choose. Output may contain identifiers, credentials and other sensitive details. Review it before sharing. Clipboard history, synchronization and file backups depend on your Windows and storage settings.
 
 ## Running scripts
 

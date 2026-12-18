@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1.0 - VM testing
+
+- Replaced the WinGet upgrade path with a verified PowerShell MSIX download and Windows App Installer confirmation.
+- Added a device code retry for account pickers that require a window handle. Each session still checks its Microsoft tenant and optional pinned subscription.
+- Wrapped console output and added Copy all and UTF-8 text export for the selected session and engine.
+
 ## 1.1.0.0 - Development
 
 - Added approval-based PowerShell 7 update checks at launch and in Help, with per-version dismissal.

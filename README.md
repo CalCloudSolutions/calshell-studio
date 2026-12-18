@@ -43,13 +43,19 @@ The [feature status](docs/feature-status.md), [product specification](docs/produ
 - Git for Windows with Git Credential Manager for GitHub operations.
 - An OpenAI API account, model ID, and personal API key only if Script Assist is enabled.
 
-PowerShell is deliberately not embedded in the application. Runtime versions can be maintained independently. The latest stable PowerShell release verified during initial planning was 7.7.0 on 2026-12-03; consult the [official releases](https://github.com/PowerShell/PowerShell/releases) for current versions.
+CalShell uses separately installed PowerShell engines. Consult the [official PowerShell releases](https://github.com/PowerShell/PowerShell/releases) for current versions.
 
 ## PowerShell 7 updates
 
 At launch CalShell checks the public PowerShell release feed on GitHub in the background. It compares the latest stable PowerShell 7 version with the newest supported engine found under Program Files or registered in the standard WindowsApps directory. Offline failures are silent at startup. Use **Help > Update PowerShell 7** for a manual check, including a version you previously ignored.
 
-**Later** defers the prompt to the next launch. **Ignore this version** skips that release. **Update** starts WinGet for the Microsoft PowerShell MSIX package after your approval. The package can install alongside a separate MSI installation. Save your work and finish running commands first. Restart CalShell after installation and check the engine selected in each session. Administrator windows and machines without WinGet offer Microsoft's installation guide.
+**Later** defers the prompt to the next launch. **Ignore this version** skips that release. In a standard window, **Update** downloads the official PowerShell MSIX bundle from GitHub and verifies its size and SHA-256 against the release metadata. Windows App Installer opens for your confirmation. Check the publisher is Microsoft Corporation. If CalShell cannot verify the download, it offers the official release page instead. Administrator windows use the release page directly.
+
+Save your work and finish running commands before updating. The MSIX release can coexist with a separate MSI installation. After installing, restart CalShell and check the engine selected in each session. For details, see [Microsoft's PowerShell installation guidance](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-windows).
+
+## Console output
+
+Long lines wrap to the available width. **Copy all** copies the current session and engine's entire displayed buffer, even if you selected just part of it. **Export** saves the same snapshot to a UTF-8 text file. Neither action inserts visual line breaks into the text. Earlier output removed by the console's size limits cannot be recovered by exporting. Use **Clear display** to empty the displayed buffer without ending the session. Review output for sensitive information before sharing.
 
 ## Appearance and Script Assist
 
@@ -59,7 +65,7 @@ The client tabs sit directly below the menu. Use **Ctrl+B** to hide or restore t
 
 To connect Script Assist, open the panel and follow **Connect OpenAI**. Create an [OpenAI project API key](https://platform.openai.com/api-keys), check your [API billing](https://platform.openai.com/settings/organization/billing/overview), and enter a [Responses API model ID](https://platform.openai.com/docs/models) available to your project. Paste the key into the masked **API key** field. Choose **Draft command**, describe a task, select **Preview request**, then use **Send preview to OpenAI** when ready.
 
-## Client tabs in 1.1.0.0
+## Client sessions
 
 1. Use **+ New Session** (Ctrl+T) to create Session_1, Session_2 and so on. Double-click a tab or choose **Rename** for a client label. Ctrl+Tab and Ctrl+Shift+Tab switch sessions. Each has its own document tabs.
 2. Open a folder in each client. Review it before granting trust. Each client gets independent editor state, variables, prompts, console output and PowerShell processes. A command can run in each client at the same time. Within one client, run one command at a time. **Stop** and **Restart** affect the selected client and engine.
@@ -67,6 +73,8 @@ To connect Script Assist, open the panel and follow **Connect OpenAI**. Create a
 4. Confirm workspace trust and complete any sign-in prompts. CalShell checks the connected providers' tenant IDs and any pinned subscription before F5, F8 or console execution. A failed check blocks that command and closes that engine session. A script can still change context during execution. Check the account and active subscription before changes. A provider may require fresh authentication even when a local context exists.
 5. **Disconnect** ends this tab's PowerShell processes and clears variables and console output. It keeps the session name, IDs and open scripts. Use **Connection > Use local session** to remove the saved target.
 6. Close the application to keep the tabs. On reopening, choose **Trust and connect** in a restored workspace. The Microsoft sign-in flow may reuse an available Windows sign-in or request authentication and MFA. Select **Close tab** (Ctrl+Shift+W) to end that client and forget its profile.
+
+If a Microsoft account picker reports a missing parent window, CalShell retries that provider once using Microsoft's device code flow. Follow the temporary prompt in the requesting session only for a sign-in you started. Never share codes. If your organization blocks that flow, contact its administrator. Tenant checks and any pinned subscription still apply. See [Microsoft Graph authentication](https://learn.microsoft.com/en-us/powershell/microsoftgraph/authentication-commands) and [Azure PowerShell interactive sign-in](https://learn.microsoft.com/en-us/powershell/azure/authenticate-interactive).
 
 The encrypted local profile remembers the display name, folder, engine, selected tab, and optional Microsoft targets. Variables, console output, trust decisions, live processes and authentication tokens are excluded. Network folders may require reopening manually. Renaming is cosmetic. Changing the Microsoft target resets that client's sessions. Leave both services unchecked for manual sign-in.
 

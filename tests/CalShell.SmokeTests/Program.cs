@@ -8,6 +8,7 @@ using CalShell.Core.PowerShell;
 try
 {
     OfflineChecks();
+    await PowerShellPackageChecksAsync();
     await ScriptAssistChecksAsync();
     if (args.SequenceEqual(new[] { "--offline" }))
     {
@@ -29,10 +30,38 @@ catch (Exception error)
     return 1;
 }
 
+static async Task PowerShellPackageChecksAsync()
+{
+    const string json = """
+        {"tag_name":"v7.7.1","draft":false,"prerelease":false,
+         "assets":[{"name":"PowerShell-7.7.1.msixbundle","size":3,
+           "digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+           "browser_download_url":"https://example.invalid/bundle"}]}
+        """;
+    var release = PowerShellUpdates.Parse(json);
+    Assert(release.Bundle.AbsoluteUri == "https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/PowerShell-7.7.1.msixbundle"
+        && PowerShellUpdates.Parse(json.Replace(".msixbundle", ".zip")).Sha256 == null,
+        "Use only the exact Microsoft PowerShell release bundle");
+    using var target = new MemoryStream();
+    async Task Verify(string body)
+    {
+        using var source = new MemoryStream(Encoding.UTF8.GetBytes(body));
+        await PowerShellUpdates.CopyVerifiedAsync(release, source, target, new Progress<int>(), default);
+    }
+    await Verify("abc");
+    Assert(Encoding.UTF8.GetString(target.ToArray()) == "abc", "Matching update bytes and SHA-256 accepted");
+    foreach (var bad in new[] { "abd", "ab", "abcd" })
+    {
+        try { await Verify(bad); throw new Exception("Accepted invalid update bytes"); }
+        catch (InvalidDataException) { }
+    }
+    Console.WriteLine("PASS: Reject altered, incomplete and oversized update downloads");
+}
+
 static void OfflineChecks()
 {
     const string release = """{"tag_name":"v7.7.2","draft":false,"prerelease":false}""";
-    var latest = PowerShellUpdates.Parse(release);
+    var latest = PowerShellUpdates.Parse(release).Version;
     var current = new Version(7, 7, 1);
     Assert(PowerShellUpdates.ShouldOffer(current, latest, "7.7.1", false)
         && !PowerShellUpdates.ShouldOffer(current, latest, "7.7.2", false)
@@ -381,16 +410,24 @@ static async Task CheckClientTargetsAsync(PowerShellSession session, ConcurrentQ
         New-Module -Name CalShellSyntheticAzure -ScriptBlock {
             function Disable-AzContextAutosave { param($Scope) if ($Scope -ne 'Process') { throw 'scope' } }
             function Connect-AzAccount {
-                param($Tenant, $Subscription, $Scope, [switch]$SkipContextPopulation)
+                param($Tenant, $Subscription, $Scope, [switch]$SkipContextPopulation, [switch]$UseDeviceAuthentication)
                 if ($Scope -ne 'Process') { throw 'scope' }
+                if ($UseDeviceAuthentication) { $global:azureDevice++ }
+                else { $global:azureWindow++ }
+                if ($global:fixtureMode -eq 'AzureHandle' -and !$UseDeviceAuthentication) { throw 'A window handle must be configured.' }
                 $script:context = @{Tenant=@{Id=$Tenant}; Subscription=@{Id=$Subscription}}
             }
             function Get-AzContext { $script:context }
         } | Import-Module -Global
         New-Module -Name CalShellSyntheticGraph -ScriptBlock {
             function Connect-MgGraph {
-                param($TenantId, $ContextScope, $Scopes, [switch]$NoWelcome)
-                if ($Scopes -ne 'User.Read') { throw 'scope' }
+                param($TenantId, $ContextScope, $Scopes, [switch]$NoWelcome, [switch]$UseDeviceCode)
+                if ($Scopes -ne 'User.Read' -or $ContextScope -ne 'Process') { throw 'scope' }
+                if ($UseDeviceCode) { $global:graphDevice++ }
+                elseif ($global:fixtureMode -eq 'GraphHandle') {
+                    Write-Error 'InteractiveBrowserCredential authentication failed: A window handle must be configured.' -ErrorAction Stop
+                }
+                elseif ($global:fixtureMode -eq 'Denied') { throw 'Access denied' }
                 $script:context = @{TenantId=$TenantId; ContextScope=$ContextScope}
             }
             function Get-MgContext { $script:context }
@@ -410,6 +447,22 @@ static async Task CheckClientTargetsAsync(PowerShellSession session, ConcurrentQ
         && !await Check(profile with { Subscription = Guid.NewGuid() })
         && !await Check(profile with { Tenant = Guid.NewGuid() }, services: MicrosoftServices.Azure)
         && !await Check(new ClientConnection(Guid.NewGuid()), services: MicrosoftServices.Graph), "Reject mismatched Graph tenant, Azure subscription and Azure tenant");
+    async Task Mode(string mode)
+    {
+        var reset = await RunAsync(session, output, $"$global:fixtureMode='{mode}'; $global:graphDevice=0; $global:azureDevice=0; $global:azureWindow=0");
+        Assert(reset.Result.Success, "Prepare " + mode + " sign-in fixture");
+    }
+    async Task<string> Attempts() => (await RunAsync(session, output, @"""$azureWindow/$azureDevice/$graphDevice""")).Text.Trim();
+    await Mode("GraphHandle");
+    Assert(await Check(profile, true) && await Check(profile) && await Attempts() == "1/0/1",
+        "Missing Graph window retries only Graph and verifies both contexts");
+    await Mode("AzureHandle");
+    Assert(await Check(profile, true) && await Check(profile) && await Attempts() == "1/1/0",
+        "Azure window fallback keeps the subscription and tenant pinned");
+    await Mode("Denied");
+    Assert(!await Check(profile, true) && await Attempts() == "1/0/0",
+        "No device fallback for permission or policy errors");
+    await Mode("Normal");
     var flexible = new ClientConnection(profile.Tenant);
     Assert(await Check(flexible, true) && await Check(flexible)
         && await Check(profile, true) && await Check(flexible)

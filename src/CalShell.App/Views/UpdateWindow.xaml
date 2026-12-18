@@ -7,10 +7,11 @@
     <TextBlock x:Name="Heading" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="{DynamicResource HeadingTextSize}" />
     <TextBlock x:Name="Detail" TextWrapping="Wrap" Margin="0,12" />
     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedForeground}"
-               Text="Save your work first. The installer may ask you to close PowerShell sessions. Restart CalShell after updating. You can revisit ignored versions from Help." />
+               Text="Save your work before updating. Confirm the publisher in Windows App Installer. After installation, restart CalShell and select the new PowerShell engine." />
+    <ProgressBar x:Name="DownloadProgress" Margin="0,14,0,0" Height="5" Foreground="{DynamicResource AccentBrush}" Visibility="Collapsed" />
     <WrapPanel HorizontalAlignment="Right" Margin="0,16,0,0">
-      <Button Content="Ignore this version" Click="Ignore_Click" />
-      <Button Content="Later" IsCancel="True" />
+      <Button x:Name="Skip" Content="Ignore this version" Click="Ignore_Click" />
+      <Button x:Name="Defer" Content="Later" IsCancel="True" />
       <Button x:Name="Approve" Style="{StaticResource PrimaryButton}" Click="Approve_Click" />
     </WrapPanel>
   </StackPanel>

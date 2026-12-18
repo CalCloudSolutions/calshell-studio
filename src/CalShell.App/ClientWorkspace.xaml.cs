@@ -51,6 +51,7 @@ public partial class ClientWorkspace : WorkspaceView
     private bool _closingApproved;
     private bool _closingInProgress;
     private bool _executionInProgress;
+    private bool _connecting;
     private bool _runPreparation;
     private ScriptDocument? _preparedDocument;
     private bool _gitBusy;
@@ -71,7 +72,7 @@ public partial class ClientWorkspace : WorkspaceView
     internal ClientProfile Profile { get; private set; }
     private bool IsCurrent => _host.Active == this;
     internal bool Busy => _executionInProgress || _runPreparation || _gitBusy || _closingInProgress;
-    internal string Activity => _prompt is not null ? "Input needed" : _executionInProgress ? "Running"
+    internal string Activity => _prompt is not null || SignInPanel.Visibility == Visibility.Visible ? "Input needed" : _executionInProgress ? "Running"
         : SelectedEngine is { } engine && _sessions.TryGetValue(engine.Id, out var session) && session.IsRunning
             ? "Ready" : "Idle";
 
@@ -431,10 +432,12 @@ public partial class ClientWorkspace : WorkspaceView
             if (Profile.Connection is { } target)
             {
                 if (!connect && !HasConnection) { ShowInfo("Reconnect this session before running code."); return; }
+                _connecting = connect;
                 if (connect) AppendOutput(session.Engine.Id, "Host", $"Connecting {Profile.Name} to tenant {target.Tenant:D}…");
                 var services = connect ? await ClientConnection.DiscoverAsync(session) : _connections[session];
                 if (_closingInProgress || _stopRequested) return;
                 var check = await session.ExecuteAsync(target.Script(connect, services));
+                FlushOutput();
                 if (!check.Success || check.WasStopped)
                 {
                     AppendOutput(session.Engine.Id, "Host", "Microsoft context check failed or stopped. No user command ran. Reconnect to try again.");
@@ -460,6 +463,11 @@ public partial class ClientWorkspace : WorkspaceView
         catch (Exception ex) { ShowError("PowerShell execution", ex); }
         finally
         {
+            FlushOutput();
+            _connecting = false;
+            SignInMessage.Clear();
+            SignInTitle.Text = "";
+            SignInPanel.Visibility = Visibility.Collapsed;
             ClearPrompt();
             _activeExecutionSession = null; _executionInProgress = false;
             EngineBox.IsEnabled = true; StopButton.IsEnabled = false;
@@ -510,6 +518,24 @@ public partial class ClientWorkspace : WorkspaceView
         for (var i = 0; i < 1000 && _pendingOutput.TryDequeue(out var output); i++)
         {
             Interlocked.Decrement(ref _pendingOutputCount);
+            // Show Microsoft's short-lived sign-in instructions outside the copyable console history.
+            if (_connecting && output.EngineId == SelectedEngine?.Id &&
+                (output.Text.Contains("microsoft.com/devicelogin", StringComparison.OrdinalIgnoreCase) ||
+                 output.Text.Contains("microsoft.com/link", StringComparison.OrdinalIgnoreCase) ||
+                 output.Text.Contains("login.microsoftonline.com/common/oauth2/deviceauth", StringComparison.OrdinalIgnoreCase)))
+            {
+                SignInTitle.Text = $"Microsoft sign-in for {Profile.Name} · Tenant {Profile.Connection?.Tenant:D}";
+                SignInMessage.Text = output.Text.Trim();
+                SignInPanel.Visibility = Visibility.Visible;
+                _host.UpdateTab(this);
+                continue;
+            }
+            if (_connecting && output.Text.StartsWith("Signing in to ", StringComparison.Ordinal))
+            {
+                SignInMessage.Clear();
+                SignInPanel.Visibility = Visibility.Collapsed;
+                _host.UpdateTab(this);
+            }
             AppendOutput(output.EngineId, output.Stream, output.Text, false); changed = true;
         }
         if (Interlocked.Exchange(ref _droppedOutput, 0) != 0 && SelectedEngine is { } engine)
@@ -618,8 +644,58 @@ public partial class ClientWorkspace : WorkspaceView
         await ExecuteAsync(text);
     }
 
+    private string SnapshotOutput()
+    {
+        FlushOutput();
+        return ConsoleOutputBox.Text;
+    }
+
+    private void CopyConsole_Click(object sender, RoutedEventArgs e)
+    {
+        var output = SnapshotOutput();
+        if (output.Length == 0) return;
+        try
+        {
+            Clipboard.SetText(output);
+            StatusText.Text = "Copied all displayed output. Review sensitive details before sharing.";
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            StatusText.Text = "The clipboard is busy. Try Copy all again.";
+        }
+    }
+
+    private async void ExportConsole_Click(object sender, RoutedEventArgs e)
+    {
+        // Keep the same snapshot even if output arrives while the save dialog is open.
+        var output = SnapshotOutput();
+        if (output.Length == 0) return;
+        var dialog = new SaveFileDialog
+        {
+            Title = $"Export output from {Profile.Name}",
+            Filter = "Text file (*.txt)|*.txt", DefaultExt = ".txt", AddExtension = true,
+            OverwritePrompt = true, FileName = $"CalShell-Output-{DateTime.Now:yyyyMMdd-HHmmss}.txt"
+        };
+        try
+        {
+            if (dialog.ShowDialog(_host) != true) return;
+            if (!string.Equals(Path.GetExtension(dialog.FileName), ".txt", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowInfo("Select a .txt file for the console export.");
+                return;
+            }
+            await SaveConsoleTextAsync(dialog.FileName, output);
+            StatusText.Text = $"Output saved to {Path.GetFileName(dialog.FileName)}.";
+        }
+        catch (Exception ex) { ShowError("Export console output", ex); }
+    }
+
+    private static Task SaveConsoleTextAsync(string path, string output) =>
+        File.WriteAllTextAsync(path, output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
     private void ClearConsole_Click(object sender, RoutedEventArgs e)
     {
+        FlushOutput();
         if (SelectedEngine is { } engine) _consoleBuffers.Remove(engine.Id);
         ConsoleOutputBox.Clear();
     }

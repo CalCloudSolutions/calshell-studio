@@ -72,6 +72,19 @@ public sealed record ClientConnection(Guid Tenant, Guid? Subscription = null)
         finally { session.OutputReceived -= Collect; }
     }
 
+    // A headless worker may not have an HWND for Microsoft's account picker.
+    // Retry only that provider and only this specific failure, preserving the target and scopes.
+    private static void AddSignIn(List<string> lines, string service, string command, string deviceParameter)
+    {
+        lines.Add($"'Signing in to {service}...'");
+        lines.Add($"try {{ {command} -ErrorAction Stop | Out-Null }}");
+        lines.Add("catch {");
+        lines.Add(@"  if ($_.Exception.Message -notmatch 'A window handle must be configured|aka\.ms/msal-net-wam#parent-window-handles') { throw }");
+        lines.Add($"  'The {service} account picker needs a window. Complete Microsoft device sign-in for this session.'");
+        lines.Add($"  {command} {deviceParameter} -WarningAction Continue -ErrorAction Stop | Out-Null");
+        lines.Add("}");
+    }
+
     // Only formatted GUIDs enter this script. Module contexts cannot prove token lifetime.
     public string Script(bool connect, MicrosoftServices services)
     {
@@ -87,10 +100,13 @@ public sealed record ClientConnection(Guid Tenant, Guid? Subscription = null)
         {
             var pin = Subscription is { } sub ? $" -Subscription '{sub:D}' -SkipContextPopulation" : "";
             lines.Add(@"Az.Accounts\Disable-AzContextAutosave -Scope Process -ErrorAction Stop | Out-Null");
-            lines.Add($@"Az.Accounts\Connect-AzAccount -Tenant '{Tenant:D}'{pin} -Scope Process -ErrorAction Stop | Out-Null");
+            AddSignIn(lines, "Azure", $@"Az.Accounts\Connect-AzAccount -Tenant '{Tenant:D}'{pin} -Scope Process",
+                "-UseDeviceAuthentication");
         }
         if (connect && graph)
-            lines.Add($@"Microsoft.Graph.Authentication\Connect-MgGraph -TenantId '{Tenant:D}' -ContextScope Process -Scopes 'User.Read' -NoWelcome -ErrorAction Stop | Out-Null");
+            AddSignIn(lines, "Microsoft Graph",
+                $@"Microsoft.Graph.Authentication\Connect-MgGraph -TenantId '{Tenant:D}' -ContextScope Process -Scopes 'User.Read' -NoWelcome",
+                "-UseDeviceCode");
         if (azure)
         {
             lines.Add(@"$az = Az.Accounts\Get-AzContext -ErrorAction Stop");

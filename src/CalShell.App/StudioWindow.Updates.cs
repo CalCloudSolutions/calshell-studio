@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO;
 using System.Windows;
 using CalShell.App.Views;
 using CalShell.Core.PowerShell;
@@ -14,7 +13,6 @@ public partial class ClientWorkspace
 
 public partial class StudioWindow
 {
-    private const string InstallGuide = "https://learn.microsoft.com/powershell/scripting/install/install-powershell-on-windows";
     private bool _checking, _manualCheck;
 
     internal async Task CheckPowerShellAsync(bool manual)
@@ -25,8 +23,8 @@ public partial class StudioWindow
         try
         {
             var current = _engines.Where(e => !e.IsLegacy).Select(e => Version.Parse(e.Version)).Max();
-            Version latest;
-            try { latest = await PowerShellUpdates.LatestAsync(); }
+            PowerShellRelease release;
+            try { release = await PowerShellUpdates.LatestAsync(); }
             catch (Exception)
             {
                 if (_manualCheck && IsVisible && !_closing)
@@ -34,9 +32,10 @@ public partial class StudioWindow
                 return;
             }
             if (!IsVisible || _closing || _approved) return;
+            var latest = release.Version;
             if (current == null)
             {
-                if (_manualCheck) OfferInstallGuide($"PowerShell {latest} is available. No supported PowerShell 7 installation was detected.");
+                if (_manualCheck) OfferRelease(release, "No supported PowerShell 7 installation was detected.");
                 return;
             }
             if (!PowerShellUpdates.ShouldOffer(current, latest, _settings.IgnoredPowerShellVersion, _manualCheck))
@@ -45,12 +44,12 @@ public partial class StudioWindow
                 return;
             }
 
-            // Never resolve an executable from a workspace or use a per-user alias elevated.
-            var winget = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Microsoft", "WindowsApps", "winget.exe");
-            var canUpgrade = !Elevated && Path.IsPathFullyQualified(winget) && File.Exists(winget);
-            var hasMsix = _engines.Any(EngineDiscovery.IsPackaged);
-            var dialog = new UpdateWindow(current, latest, canUpgrade, hasMsix) { Owner = this };
+            if (_tabs.Keys.Any(c => c.Busy))
+            {
+                if (_manualCheck) MessageBox.Show(this, "Finish running commands first, then select Help > Update PowerShell 7.", "PowerShell 7");
+                return;
+            }
+            var dialog = new UpdateWindow(current, release, Elevated, _engines.Any(EngineDiscovery.IsPackaged)) { Owner = this };
             if (dialog.ShowDialog() != true)
             {
                 if (dialog.Ignore)
@@ -60,25 +59,16 @@ public partial class StudioWindow
                 }
                 return;
             }
-            if (!canUpgrade) { OpenGuide(); return; }
-            if (_tabs.Keys.Any(c => c.Busy))
+            if (dialog.VerifiedFile is not { } bundle) { OpenRelease(release); return; }
+            try
             {
-                MessageBox.Show(this, "Wait for all running commands to finish, then select Help > Update PowerShell 7.", "PowerShell 7");
-                return;
+                // Windows App Installer verifies the package signature and asks the user to install.
+                Process.Start(new ProcessStartInfo(bundle) { UseShellExecute = true, Verb = "open" })?.Dispose();
             }
-            // New stable releases use MSIX. Never uninstall or overwrite a separate MSI installation.
-            var info = new ProcessStartInfo(winget)
+            catch (System.ComponentModel.Win32Exception)
             {
-                UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory,
-                ArgumentList = { hasMsix ? "upgrade" : "install", "--id", "Microsoft.PowerShell", "--exact", "--source", "winget",
-                    "--installer-type", "msix", "--version", latest.ToString() + ".0", "--interactive" }
-            };
-            using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start WinGet.");
-            await process.WaitForExitAsync();
-            if (!IsVisible || _closing) return;
-            if (process.ExitCode == 0)
-                MessageBox.Show(this, "WinGet completed. Restart CalShell and select the updated MSIX engine in any sessions pinned to another installation.", "PowerShell 7");
-            else OfferInstallGuide($"WinGet could not complete the update (0x{process.ExitCode:X8}).");
+                OfferRelease(release, "Windows could not open the verified bundle. Check that App Installer is available on this PC.");
+            }
         }
         catch (Exception ex)
         {
@@ -87,11 +77,12 @@ public partial class StudioWindow
         finally { _checking = _manualCheck = false; }
     }
 
-    private void OfferInstallGuide(string message)
+    private void OfferRelease(PowerShellRelease release, string message)
     {
-        if (MessageBox.Show(this, message + "\n\nOpen Microsoft's installation guide?", "PowerShell 7",
-            MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.No) == MessageBoxResult.Yes) OpenGuide();
+        if (MessageBox.Show(this, message + "\n\nOpen Microsoft's PowerShell release page?", "PowerShell 7",
+            MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.No) == MessageBoxResult.Yes) OpenRelease(release);
     }
 
-    private static void OpenGuide() => Process.Start(new ProcessStartInfo(InstallGuide) { UseShellExecute = true })?.Dispose();
+    private static void OpenRelease(PowerShellRelease release) =>
+        Process.Start(new ProcessStartInfo(release.Page.AbsoluteUri) { UseShellExecute = true })?.Dispose();
 }
