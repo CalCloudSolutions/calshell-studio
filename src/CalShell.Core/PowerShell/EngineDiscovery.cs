@@ -12,31 +12,7 @@ public static class EngineDiscovery
     {
         if (!OperatingSystem.IsWindows()) return Array.Empty<PowerShellEngine>();
 
-        var candidates = new List<(string Path, bool Legacy)>();
-        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        var root = Path.Combine(programFiles, "PowerShell");
-        if (Directory.Exists(root))
-        {
-            try
-            {
-                foreach (var directory in Directory.EnumerateDirectories(root))
-                {
-                    var name = Path.GetFileName(directory);
-                    // Preview installations are intentionally excluded from the default picker.
-                    if (!int.TryParse(name.Split('.')[0], out var major) || major < 7 || name.Contains('-')) continue;
-                    candidates.Add((Path.Combine(directory, "pwsh.exe"), false));
-                }
-            }
-            catch (UnauthorizedAccessException) { }
-            catch (IOException) { }
-        }
-
-        foreach (var name in RegisteredPowerShellPackages())
-        {
-            // Only launch the stable Microsoft package in the protected WindowsApps directory.
-            if (IsStablePackageName(name))
-                candidates.Add((Path.Combine(programFiles, "WindowsApps", name, "pwsh.exe"), false));
-        }
+        var candidates = PowerShell7Paths().Select(path => (Path: path, Legacy: false)).ToList();
 
         // SystemDirectory is an OS-known absolute path; do not take powershell.exe from PATH.
         candidates.Add((Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), true));
@@ -50,6 +26,37 @@ public static class EngineDiscovery
             .ThenByDescending(x => System.Version.TryParse(x.Version, out var version) ? version : new System.Version())
             .DistinctBy(x => x.Id)
             .ToArray();
+    }
+
+    internal static List<string> PowerShell7Paths()
+    {
+        if (!OperatingSystem.IsWindows()) return [];
+        var candidates = new List<string>();
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var root = Path.Combine(programFiles, "PowerShell");
+        if (Directory.Exists(root))
+        {
+            try
+            {
+                foreach (var directory in Directory.EnumerateDirectories(root))
+                {
+                    var name = Path.GetFileName(directory);
+                    // Preview installations are intentionally excluded from the default picker.
+                    if (!int.TryParse(name.Split('.')[0], out var major) || major < 7 || name.Contains('-')) continue;
+                    candidates.Add(Path.Combine(directory, "pwsh.exe"));
+                }
+            }
+            catch (UnauthorizedAccessException) { }
+            catch (IOException) { }
+        }
+
+        foreach (var name in RegisteredPowerShellPackages())
+        {
+            // Only launch the stable Microsoft package in the protected WindowsApps directory.
+            if (IsStablePackageName(name))
+                candidates.Add(Path.Combine(programFiles, "WindowsApps", name, "pwsh.exe"));
+        }
+        return candidates;
     }
 
     private const string Family = "Microsoft.PowerShell_8wekyb3d8bbwe";
@@ -80,7 +87,7 @@ public static class EngineDiscovery
         finally { Marshal.FreeHGlobal(buffer); }
     }
 
-    private static async Task<PowerShellEngine?> ProbeAsync(string path, bool legacy, CancellationToken cancellationToken)
+    internal static async Task<PowerShellEngine?> ProbeAsync(string path, bool legacy, CancellationToken cancellationToken)
     {
         var info = new ProcessStartInfo(Path.GetFullPath(path))
         {

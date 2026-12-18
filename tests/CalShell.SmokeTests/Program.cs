@@ -9,6 +9,7 @@ try
 {
     OfflineChecks();
     await PowerShellPackageChecksAsync();
+    await PowerShellInstallChecksAsync();
     await ScriptAssistChecksAsync();
     if (args.SequenceEqual(new[] { "--offline" }))
     {
@@ -56,6 +57,35 @@ static async Task PowerShellPackageChecksAsync()
         catch (InvalidDataException) { }
     }
     Console.WriteLine("PASS: Reject altered, incomplete and oversized update downloads");
+}
+
+static async Task PowerShellInstallChecksAsync()
+{
+    var current = new Version(7, 6, 11);
+    var when = DateTime.UtcNow;
+    var original = new PowerShellInstallMonitor.Installation("native", when);
+    var files = new List<PowerShellInstallMonitor.Installation> { original };
+    int probes = 0;
+    var monitor = new PowerShellInstallMonitor(() => files, (path, _) =>
+    {
+        probes++;
+        var version = path switch { "same" => current.ToString(), "older" => "7.6.0", "native" => "7.7.2", _ => "7.7.1" };
+        return Task.FromResult<PowerShellEngine?>(path == "partial" ? null : new PowerShellEngine(path, path, path, version, false));
+    });
+    Assert(await monitor.FindUpgradeAsync(current) == null && probes == 0,
+        "No restart or subprocess for an unchanged installation or cancelled installer");
+    files.AddRange([new("partial", when), new("older", when), new("same", when)]);
+    Assert(await monitor.FindUpgradeAsync(current) == null && await monitor.FindUpgradeAsync(current) == null && probes == 3,
+        "No restart for failed, older or same-version installations and no repeated probes");
+    files.Add(new("msix", when));
+    Assert(await monitor.FindUpgradeAsync(current) == new Version(7, 7, 1) &&
+        await monitor.FindUpgradeAsync(current) == new Version(7, 7, 1) && probes == 4,
+        "Offer restart for a verified newer MSIX without probing it twice");
+    files.RemoveAll(file => file.Path == "msix");
+    Assert(await monitor.FindUpgradeAsync(current) == null, "Withdraw restart if the new engine is removed");
+    files[0] = original with { Written = when.AddMinutes(1) };
+    Assert(await monitor.FindUpgradeAsync(current) == new Version(7, 7, 2) && probes == 5,
+        "Detect an in-place PowerShell upgrade and offer restart");
 }
 
 static void OfflineChecks()

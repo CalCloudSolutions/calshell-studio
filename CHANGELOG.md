@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2.0 - VM testing
+
+- Added a restart prompt when CalShell detects a working, newer PowerShell 7 installation. Choose Later to keep working and use Help > Restart CalShell when ready.
+- Restart checks all tabs for unsaved work and saves the session layout before closing.
+
 ## 1.1.1.0 - VM testing
 
 - Replaced the WinGet upgrade path with a verified PowerShell MSIX download and Windows App Installer confirmation.

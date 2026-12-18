@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Threading;
+using CalShell.App.Services;
 using CalShell.App.Views;
 using CalShell.Core.PowerShell;
 
@@ -15,14 +17,80 @@ public partial class StudioWindow
 {
     private bool _checking, _manualCheck;
 
-    internal async Task CheckPowerShellAsync(bool manual)
+    private readonly DispatcherTimer _installTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
+    private readonly CancellationTokenSource _installLifetime = new();
+    private PowerShellInstallMonitor? _installMonitor;
+    private Version? _pendingVersion, _notifiedVersion;
+    private string PowerShellMenuLabel => _pendingVersion == null ? "Update PowerShell 7..." : "Restart CalShell...";
+
+    private bool CanPrompt => IsActive && IsEnabled && !_closing && !_approved && !LaunchingAdmin
+        && !_tabs.Keys.Any(c => c.Busy);
+
+    private async void InstallTimer_Tick(object? sender, EventArgs e)
     {
+        if (CanPrompt && !_checking) await CheckPowerShellAsync(manual: false, localOnly: true);
+    }
+
+    private async Task OfferRestartAsync(Version version)
+    {
+        _notifiedVersion = version;
+        if (_readOnlyLayout)
+        {
+            MessageBox.Show(this, $"PowerShell {version} is installed. Your temporary tabs cannot be restored. Save your work and reopen CalShell manually.", "PowerShell 7");
+            return;
+        }
+        var dialog = new RestartWindow(version) { Owner = this };
+        if (dialog.ShowDialog() == true && !_closing && !_approved)
+            await CloseClientsAsync(null, restart: true);
+    }
+
+    private void Relaunch(string executable)
+    {
+        try
+        {
+            // Restart this app at the current privilege level. Never use PATH or pass workspace data.
+            var start = new ProcessStartInfo(executable)
+            {
+                UseShellExecute = false,
+                WorkingDirectory = AppContext.BaseDirectory
+            };
+            using var replacement = Process.Start(start) ?? throw new InvalidOperationException("Windows did not start CalShell.");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Sessions have closed, but CalShell could not restart. Reopen CalShell Studio manually.\n\n" + ex.Message,
+                "Restart CalShell", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    internal async Task CheckPowerShellAsync(bool manual, bool localOnly = false)
+    {
+        if (_closing || _approved || !IsVisible) return;
         _manualCheck |= manual;
         if (_checking) return;
         _checking = true;
         try
         {
             var current = _engines.Where(e => !e.IsLegacy).Select(e => Version.Parse(e.Version)).Max();
+            if ((localOnly || manual) && _installMonitor is { } monitor)
+            {
+                var token = _installLifetime.Token;
+                var installed = await Task.Run(() => monitor.FindUpgradeAsync(current, token), token);
+                if (_closing || _approved || !IsVisible) return;
+                if (_pendingVersion != installed)
+                {
+                    _pendingVersion = installed;
+                    if (Active != null) Active.PowerShellUpdateMenu.Header = PowerShellMenuLabel;
+                }
+                if (installed != null)
+                {
+                    if (_manualCheck || (CanPrompt && installed != _notifiedVersion))
+                        await OfferRestartAsync(installed);
+                    return;
+                }
+            }
+            // The periodic check never contacts the release feed or downloads an update.
+            if (localOnly && !_manualCheck) return;
             PowerShellRelease release;
             try { release = await PowerShellUpdates.LatestAsync(); }
             catch (Exception)
@@ -72,7 +140,8 @@ public partial class StudioWindow
         }
         catch (Exception ex)
         {
-            if (IsVisible && !_closing) MessageBox.Show(this, ex.Message, "PowerShell 7 update");
+            if ((!localOnly || _manualCheck) && IsVisible && !_closing && !_approved)
+                MessageBox.Show(this, ex.Message, "PowerShell 7 update");
         }
         finally { _checking = _manualCheck = false; }
     }

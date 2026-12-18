@@ -51,7 +51,9 @@ At launch CalShell checks the public PowerShell release feed on GitHub in the ba
 
 **Later** defers the prompt to the next launch. **Ignore this version** skips that release. In a standard window, **Update** downloads the official PowerShell MSIX bundle from GitHub and verifies its size and SHA-256 against the release metadata. Windows App Installer opens for your confirmation. Check the publisher is Microsoft Corporation. If CalShell cannot verify the download, it offers the official release page instead. Administrator windows use the release page directly.
 
-Save your work and finish running commands before updating. The MSIX release can coexist with a separate MSI installation. After installing, restart CalShell and check the engine selected in each session. For details, see [Microsoft's PowerShell installation guidance](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-windows).
+Save your work and finish running commands before updating. Return to CalShell when the installer finishes. With CalShell active and all tabs idle, it checks for local installation changes every five seconds. Once a newer PowerShell 7 engine starts successfully, choose **Restart CalShell** or **Later**. If you defer, **Help > Restart CalShell** reopens the prompt. Cancelling the installer alone won't trigger a restart.
+
+Restarting prompts you about unsaved scripts and restores saved tab profiles. It ends live sessions, clears their variables and output, and may require you to sign in again. An MSIX installation can coexist with an MSI installation. Check the **Engine** picker in each tab after restarting, especially if you previously selected an older engine. See [Microsoft's PowerShell installation guidance](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-windows).
 
 ## Console output
 

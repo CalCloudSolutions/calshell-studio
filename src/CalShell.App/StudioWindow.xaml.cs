@@ -28,7 +28,13 @@ public partial class StudioWindow : Window
         _store = new SecureLocalStore(Elevated);
         InitializeComponent();
         SourceInitialized += (_, _) => ThemeManager.Apply(_settings.Theme);
-        Closed += (_, _) => AdministratorWindow?.Dispose();
+        Closed += (_, _) =>
+        {
+            _installTimer.Stop();
+            _installLifetime.Cancel();
+            _installLifetime.Dispose();
+            AdministratorWindow?.Dispose();
+        };
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -40,7 +46,11 @@ public partial class StudioWindow : Window
             _readOnlyLayout = true;
             MessageBox.Show(this, "Saved client profiles could not be read. This window will use temporary profiles to preserve your data.", "Client tabs");
         }
-        try { _engines = await Task.Run(() => EngineDiscovery.DiscoverAsync()); }
+        try
+        {
+            (_installMonitor, _engines) = await Task.Run(async () =>
+                (new PowerShellInstallMonitor(), await EngineDiscovery.DiscoverAsync()));
+        }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "PowerShell discovery"); }
         if (_approved) return;
         Loading.Visibility = Visibility.Collapsed;
@@ -50,6 +60,8 @@ public partial class StudioWindow : Window
         Clients.SelectedItem = _tabs.First(t => layout is null || t.Key.Profile.Id == layout.Active).Value;
         Actions.IsEnabled = _ready = true;
         LayoutChanged();
+        _installTimer.Tick += InstallTimer_Tick;
+        _installTimer.Start();
         _ = CheckPowerShellAsync(manual: false);
     }
 
@@ -72,6 +84,7 @@ public partial class StudioWindow : Window
         Active?.HideClient();
         Active = next;
         HeaderHost.Content = next.WorkspaceHeader;
+        next.PowerShellUpdateMenu.Header = PowerShellMenuLabel;
         next.ShowClient();
         UpdateTab(next);
         tab.BringIntoView();
@@ -171,17 +184,19 @@ public partial class StudioWindow : Window
         await SaveLayoutAsync();
     }
 
-    private async Task SaveLayoutAsync()
+    private async Task<bool> SaveLayoutAsync()
     {
-        if (_readOnlyLayout || Active is null) return;
+        if (_readOnlyLayout || Active is null) return false;
         try
         {
             var profiles = Clients.Items.Cast<ListBoxItem>().Select(t => ((ClientWorkspace)t.Tag).Profile).ToArray();
             await _store.SaveLayoutAsync(new ClientLayout(Active.Profile.Id, profiles) { NamingVersion = 1 });
+            return true;
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, "Your session tabs could not be saved. " + ex.Message, "Client profiles");
+            return false;
         }
     }
 
@@ -216,7 +231,7 @@ public partial class StudioWindow : Window
         if (!_closing) await CloseClientsAsync(null);
     }
 
-    private async Task CloseClientsAsync(ClientWorkspace? single)
+    private async Task CloseClientsAsync(ClientWorkspace? single, bool restart = false)
     {
         _closing = true;
         IsEnabled = false;
@@ -226,11 +241,19 @@ public partial class StudioWindow : Window
             // Collect all decisions first. A later Cancel must leave the other session tabs intact.
             foreach (var client in closing)
                 if (!await client.ConfirmCloseAsync()) return;
-            if (single is null) await SaveLayoutAsync();
+            if (single is null)
+            {
+                var saved = await SaveLayoutAsync();
+                if (restart && !saved) return;
+            }
+            // Check the executable while we can still leave the current sessions intact.
+            var restartPath = restart ? WindowsElevation.GetCalShellPath() : null;
             await Task.WhenAll(closing.Select(client => client.ShutdownAsync()));
             if (single is null)
             {
                 _approved = true;
+                // Shutdown has finished writing recovery data. The replacement can safely read it.
+                if (restartPath != null) Relaunch(restartPath);
                 await Dispatcher.InvokeAsync(Close, DispatcherPriority.Background);
                 return;
             }

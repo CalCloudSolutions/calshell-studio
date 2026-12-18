@@ -30,7 +30,7 @@
           <MenuItem Header="Script Assist" Click="ShowAi_Click" />
         </MenuItem>
         <MenuItem Header="_Help">
-          <MenuItem Header="Update PowerShell 7..." Click="UpdatePowerShell_Click" />
+          <MenuItem x:Name="PowerShellUpdateMenu" Header="Update PowerShell 7..." Click="UpdatePowerShell_Click" />
           <MenuItem Header="About CalShell Studio" Click="About_Click" />
         </MenuItem>
       </Menu>

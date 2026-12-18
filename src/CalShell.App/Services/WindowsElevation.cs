@@ -19,6 +19,16 @@ internal static class WindowsElevation
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
+    internal static string GetCalShellPath()
+    {
+        var executable = Environment.ProcessPath;
+        if (executable is null || !Path.IsPathFullyQualified(executable)
+            || !string.Equals(Path.GetFileName(executable), "CalShell.exe", StringComparison.OrdinalIgnoreCase)
+            || !File.Exists(executable))
+            throw new InvalidOperationException("Start CalShell.exe directly to use this option.");
+        return executable;
+    }
+
     public static Process OpenAdministratorWindow()
     {
         uint length = 0;
@@ -30,10 +40,7 @@ internal static class WindowsElevation
                 throw new NotSupportedException("This package uses standard permissions. Open the portable edition to use an administrator window.");
         }
 
-        var executable = Environment.ProcessPath;
-        if (executable is null || !Path.IsPathFullyQualified(executable)
-            || !string.Equals(Path.GetFileName(executable), "CalShell.exe", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Start CalShell.exe directly before opening an administrator window.");
+        var executable = GetCalShellPath();
 
         var start = new ProcessStartInfo(executable)
         {
