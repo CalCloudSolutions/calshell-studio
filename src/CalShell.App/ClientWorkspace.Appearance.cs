@@ -44,6 +44,7 @@ public partial class ClientWorkspace
     {
         SyncThemeSelection();
         ApplyTextScale();
+        ConsoleOutputBox.TextArea.TextView.Redraw();
         foreach (var doc in _documents.Values) ApplyEditorTheme(doc);
     }
 
@@ -86,6 +87,7 @@ public partial class ClientWorkspace
         sizes["EditorTextSize"] = _settings.EditorFontSize * scale;
         sizes["HeadingTextSize"] = 16 * scale;
         sizes["TitleTextSize"] = 20 * scale;
+        RefreshSpacing();
         TextSizeMenu.Header = $"Text size ({_settings.TextScale}%)";
         ZoomInMenu.IsEnabled = _settings.TextScale < 150;
         ZoomOutMenu.IsEnabled = _settings.TextScale > 80;
@@ -140,13 +142,14 @@ public partial class ClientWorkspace
         }
         else
         {
-            _consoleHeight = ConsoleRow.Height;
+            _consoleHeight = _horizontal ? _bottomHeight : ConsoleRow.Height;
             ConsoleRow.MinHeight = 0;
             ConsoleRow.Height = ConsoleGap.Height = new GridLength(0);
             ConsolePanel.Visibility = ConsoleSplitter.Visibility = Visibility.Collapsed;
             ConsoleMenu.Header = "Show console";
             CurrentDocument?.Editor.Focus();
         }
+        PositionConsole();
     }
 
     private void About_Click(object sender, RoutedEventArgs e) => CreateAboutWindow().ShowDialog();

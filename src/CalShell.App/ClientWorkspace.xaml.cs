@@ -22,7 +22,7 @@ namespace CalShell.App;
 // The window hosts the active client's menu above the shared client strip.
 public class WorkspaceView : UserControl
 {
-    public DockPanel WorkspaceHeader { get; set; } = null!;
+    public Grid WorkspaceHeader { get; set; } = null!;
 }
 
 public partial class ClientWorkspace : WorkspaceView
@@ -36,7 +36,7 @@ public partial class ClientWorkspace : WorkspaceView
     private readonly Dictionary<TabItem, ScriptDocument> _documents = new();
     private readonly HashSet<string> _openingDocuments = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PowerShellSession> _sessions = new();
-    private readonly Dictionary<string, StringBuilder> _consoleBuffers = new();
+    private readonly Dictionary<string, ConsoleBuffer> _consoleBuffers = new();
     private readonly SemaphoreSlim _sessionGate = new(1, 1);
     private readonly SemaphoreSlim _executionGate = new(1, 1);
     private readonly DispatcherTimer _recoveryTimer = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -46,6 +46,8 @@ public partial class ClientWorkspace : WorkspaceView
     private int _droppedOutput;
     private string? _workspace;
     private bool _workspaceTrusted;
+    private bool _localFolder;
+    private string ExecutionFolder => _workspace ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     private bool _ready;
     private readonly bool _isElevated;
     private bool _closingApproved;
@@ -72,7 +74,7 @@ public partial class ClientWorkspace : WorkspaceView
     internal ClientProfile Profile { get; private set; }
     private bool IsCurrent => _host.Active == this;
     internal bool Busy => _executionInProgress || _runPreparation || _gitBusy || _closingInProgress;
-    internal string Activity => _prompt is not null || SignInPanel.Visibility == Visibility.Visible ? "Input needed" : _executionInProgress ? "Running"
+    internal string Activity => _inputWindow is not null ? "Input needed" : _executionInProgress ? "Running"
         : SelectedEngine is { } engine && _sessions.TryGetValue(engine.Id, out var session) && session.IsRunning
             ? "Ready" : "Idle";
 
@@ -84,6 +86,12 @@ public partial class ClientWorkspace : WorkspaceView
         _settings = settings;
         _secureStore = new SecureLocalStore(_isElevated, profile.Id);
         InitializeComponent();
+        WorkArea.SizeChanged += (_, _) => ToolbarSpacing();
+        EditorArea.SizeChanged += (_, _) =>
+        {
+            ConsoleRow.MaxHeight = Math.Max(120, EditorArea.ActualHeight - 90);
+            PositionConsole();
+        };
         InitializeAppearance();
         InitializeAdministratorMode();
         _recoveryTimer.Tick += RecoveryTimer_Tick;
@@ -138,14 +146,16 @@ public partial class ClientWorkspace : WorkspaceView
     private void AddDocument(ScriptDocument document)
     {
         ApplyEditorTheme(document);
+        SpaceEditor(document);
         var search = SearchPanel.Install(document.Editor);
+        _searchPanels[document] = search;
         search.SetResourceReference(BackgroundProperty, "ChromeBackground");
         search.SetResourceReference(ForegroundProperty, "AppForeground");
         search.SetResourceReference(SearchPanel.MarkerBrushProperty, "SelectionBrush");
         AttachEditorCompletion(document);
         var tab = new TabItem { Content = document.Editor, Tag = document };
         var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        var close = new Button { Content = "×", Padding = new Thickness(5, 0, 5, 0), MinHeight = 22, Margin = new Thickness(7, 0, 0, 0), ToolTip = "Close script" };
+        var close = new Button { Content = "×", Style = (Style)FindResource("QuietAction"), Padding = new Thickness(5, 0, 5, 0), MinHeight = 22, Margin = new Thickness(7, 0, 0, 0), ToolTip = "Close script" };
         close.Click += async (_, args) => { args.Handled = true; await CloseDocumentAsync(tab); };
         var header = new StackPanel { Orientation = Orientation.Horizontal };
         header.Children.Add(title); header.Children.Add(close); tab.Header = header;
@@ -175,8 +185,10 @@ public partial class ClientWorkspace : WorkspaceView
 
     private void RefreshDocumentHeader(TabItem tab, ScriptDocument document)
     {
-        if (tab.Header is StackPanel header && header.Children[0] is TextBlock title) title.Text = document.DisplayName + (document.IsDirty ? " •" : "");
+        if (tab.Header is StackPanel header && header.Children[0] is TextBlock title) title.Text = "›_    " + document.DisplayName + (document.IsDirty ? " •" : "");
         tab.ToolTip = document.FilePath ?? "Unsaved script";
+        if (ReferenceEquals(CurrentDocument, document)) UpdateTrail();
+        _host.SyncScripts(this);
     }
 
     private void ApplyEditorTheme(ScriptDocument document)
@@ -196,6 +208,8 @@ public partial class ClientWorkspace : WorkspaceView
         CloseEditorCompletion();
         RefreshDocumentStatus();
         RefreshWindowTitle();
+        _host.SyncScripts(this);
+        UpdateTrail();
         RevealExplorerPath(CurrentDocument?.FilePath);
     }
 
@@ -258,7 +272,9 @@ public partial class ClientWorkspace : WorkspaceView
         {
             var replacement = await ScriptDocument.OpenAsync(doc.FilePath);
             var tab = _documents.First(pair => pair.Value == doc).Key;
+            _searchPanels.Remove(doc);
             _documents.Remove(tab); DocumentTabs.Items.Remove(tab);
+            _host.SyncScripts(this);
             if (_aiPreview?.Selection?.Document == doc) ClearAiPreview();
             AddDocument(replacement); await SaveRecoveryAsync();
             StatusText.Text = "Reloaded " + replacement.DisplayName + " from disk. Review before running.";
@@ -306,7 +322,9 @@ public partial class ClientWorkspace : WorkspaceView
             if (answer == MessageBoxResult.Cancel) return false;
             if (answer == MessageBoxResult.Yes && !await SaveDocumentAsync(doc)) return false;
         }
+        _searchPanels.Remove(doc);
         _documents.Remove(tab); DocumentTabs.Items.Remove(tab);
+        _host.SyncScripts(this);
         if (_aiPreview?.Selection?.Document == doc) ClearAiPreview();
         await SaveRecoveryAsync();
         return true;
@@ -330,13 +348,14 @@ public partial class ClientWorkspace : WorkspaceView
             if (_sessions.Count > 0 && MessageBox.Show(_host, "Changing workspace closes the current PowerShell sessions, including their variables, modules and sign-ins. Continue?", "Change workspace", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
             await CloseSessionsAsync();
             _workspace = full; _workspaceTrusted = false;
+            _localFolder = WorkspacePolicy.IsPlainLocalFolder(full);
             Profile = Profile with { Folder = full };
             _host.LayoutChanged();
             CloseEditorCompletion();
             WorkspaceText.Text = "Untrusted workspace: " + full;
             TrustButton.Content = Profile.Connection is null ? "Trust workspace" : "Trust and connect";
             TrustButton.IsEnabled = true;
-            StatusText.Text = "Review the folder before trusting this client workspace.";
+            StatusText.Text = _localFolder ? "Local folder · ready for manual execution" : "Review the folder before trusting this client workspace.";
             GitRepositoryText.Text = "Refresh to inspect this repository after trusting the workspace.";
             _diffGeneration++; GitChangesList.ItemsSource = null; GitDiffBox.Clear(); GitOutputBox.Clear();
             ClearAiPreview();
@@ -348,13 +367,21 @@ public partial class ClientWorkspace : WorkspaceView
         catch (Exception ex) { ShowError("Open workspace", ex); return false; }
     }
 
-    private bool EnsureTrusted()
+    private bool EnsureTrusted(bool git = false, string? sourcePath = null)
     {
-        if (_workspace is null) { ShowInfo("Open a folder or save/open a script first. Trust is scoped to that workspace for this client tab."); return false; }
         if (_workspaceTrusted) return true;
+        // Recheck on each explicit action in case a repository was initialized since opening.
+        if (!git)
+        {
+            _localFolder = WorkspacePolicy.IsPlainLocalFolder(ExecutionFolder);
+            RefreshTrust();
+            if (_localFolder && (sourcePath == null || WorkspacePolicy.IsPlainLocalFolder(sourcePath, script: true))) return true;
+        }
+        if (_workspace is null) { ShowInfo("Open a workspace folder first."); return false; }
         var answer = MessageBox.Show(_host, $"Trust this workspace for {Profile.Name}?\n\n" + _workspace + "\n\nThis permits PowerShell execution and Git commands. Scripts run with your Windows permissions. Trust is not a sandbox and does not make downloaded code safe. Existing Windows security policies still apply.", "Trust workspace", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes) return false;
         _workspaceTrusted = true;
+        RefreshTrust();
         WorkspaceText.Text = "Trusted for this client tab: " + _workspace;
         TrustButton.Content = "Trusted"; TrustButton.IsEnabled = false;
         StatusText.Text = "Workspace trusted · no scripts have been run automatically";
@@ -403,10 +430,10 @@ public partial class ClientWorkspace : WorkspaceView
         if (doc is null) return;
         if (!IsDocumentInWorkspace(doc)) { ShowInfo("Open this script's folder as the workspace before executing its content."); return; }
         var code = doc.Editor.SelectionLength > 0 ? doc.Editor.SelectedText : doc.Editor.Document.GetText(doc.Editor.Document.GetLineByOffset(doc.Editor.CaretOffset));
-        if (!string.IsNullOrWhiteSpace(code)) await ExecuteAsync(code);
+        if (!string.IsNullOrWhiteSpace(code)) await ExecuteAsync(code, selectionSource: doc.FilePath);
     }
 
-    private async Task ExecuteAsync(string script, string? filePath = null, bool preparedScript = false, bool connect = false)
+    private async Task ExecuteAsync(string script, string? filePath = null, bool preparedScript = false, bool connect = false, string? selectionSource = null)
     {
         await WaitForVariableReadAsync();
         if (_closingInProgress) return;
@@ -417,12 +444,14 @@ public partial class ClientWorkspace : WorkspaceView
             ShowInfo("Select Connect to verify this client's Microsoft tenant before running code.");
             return;
         }
-        if (!EnsureTrusted()) return;
+        if (!EnsureTrusted(sourcePath: filePath ?? selectionSource)) return;
         if (!await _executionGate.WaitAsync(0)) { ShowInfo("A command is already running. Stop it or wait for completion."); return; }
         _stopRequested = false;
         StopButton.IsEnabled = true;
+        RememberAction(connect ? "Connect to tenant" : filePath != null ? "Run " + Path.GetFileName(filePath) : "Run command or selection");
         _executionInProgress = true;
-        _host.UpdateTab(this);
+        CommandInputBar.IsEnabled = false;
+        RefreshSessionStatus();
         EngineBox.IsEnabled = false;
         try
         {
@@ -433,14 +462,15 @@ public partial class ClientWorkspace : WorkspaceView
             {
                 if (!connect && !HasConnection) { ShowInfo("Reconnect this session before running code."); return; }
                 _connecting = connect;
-                if (connect) AppendOutput(session.Engine.Id, "Host", $"Connecting {Profile.Name} to tenant {target.Tenant:D}…");
+                _loginOutput.Clear();
+                if (connect) AppendOutput(session.Engine.Id, "Status", $"Connecting {Profile.Name} to tenant {target.Tenant:D}…");
                 var services = connect ? await ClientConnection.DiscoverAsync(session) : _connections[session];
                 if (_closingInProgress || _stopRequested) return;
                 var check = await session.ExecuteAsync(target.Script(connect, services));
                 FlushOutput();
                 if (!check.Success || check.WasStopped)
                 {
-                    AppendOutput(session.Engine.Id, "Host", "Microsoft context check failed or stopped. No user command ran. Reconnect to try again.");
+                    AppendOutput(session.Engine.Id, "Status", "Microsoft context check failed or stopped. No user command ran. Reconnect to try again.");
                     _connections.Remove(session);
                     _sessions.Remove(session.Engine.Id);
                     await session.DisposeAsync();
@@ -449,15 +479,15 @@ public partial class ClientWorkspace : WorkspaceView
                 if (connect)
                 {
                     _connections.Add(session, services);
-                    AppendOutput(session.Engine.Id, "Host", $"Verified {services} context for {target.Tenant:D}.");
+                    AppendOutput(session.Engine.Id, "Status", $"Verified {services} context for {target.Tenant:D}.");
                     return;
                 }
                 if (_closingInProgress || _stopRequested) return;
             }
-            AppendOutput(session.Engine.Id, "Host", filePath is null ? "Running selection or console input." : "Running " + Path.GetFileName(filePath));
+            AppendOutput(session.Engine.Id, "Status", filePath is null ? "Running selection or console input." : "Running " + Path.GetFileName(filePath));
             RefreshSessionStatus();
             var result = await session.ExecuteAsync(script, filePath);
-            if (result.WasStopped) AppendOutput(session.Engine.Id, "Host", "Execution stopped. Completed changes are not rolled back.");
+            if (result.WasStopped) AppendOutput(session.Engine.Id, "Status", "Execution stopped. Completed changes are not rolled back.");
             else if (!result.Success && !string.IsNullOrWhiteSpace(result.Error)) AppendOutput(session.Engine.Id, "Error", result.Error);
         }
         catch (Exception ex) { ShowError("PowerShell execution", ex); }
@@ -465,10 +495,9 @@ public partial class ClientWorkspace : WorkspaceView
         {
             FlushOutput();
             _connecting = false;
-            SignInMessage.Clear();
-            SignInTitle.Text = "";
-            SignInPanel.Visibility = Visibility.Collapsed;
+            _loginOutput.Clear();
             ClearPrompt();
+            CommandInputBar.IsEnabled = true;
             _activeExecutionSession = null; _executionInProgress = false;
             EngineBox.IsEnabled = true; StopButton.IsEnabled = false;
             _executionGate.Release(); RefreshSessionStatus();
@@ -494,7 +523,7 @@ public partial class ClientWorkspace : WorkspaceView
             {
                 if (!Dispatcher.HasShutdownStarted) Dispatcher.InvokeAsync(() => ShowPrompt(session, request));
             };
-            try { await session.StartAsync(_workspace!); }
+            try { await session.StartAsync(ExecutionFolder); }
             catch { await session.DisposeAsync(); throw; }
             _sessions.Add(engine.Id, session);
             return session;
@@ -519,22 +548,27 @@ public partial class ClientWorkspace : WorkspaceView
         {
             Interlocked.Decrement(ref _pendingOutputCount);
             // Show Microsoft's short-lived sign-in instructions outside the copyable console history.
-            if (_connecting && output.EngineId == SelectedEngine?.Id &&
-                (output.Text.Contains("microsoft.com/devicelogin", StringComparison.OrdinalIgnoreCase) ||
+            const string marker = "CalShell.Device: ";
+            bool tagged = output.Text.StartsWith(marker, StringComparison.Ordinal);
+            if (tagged || (_connecting && output.EngineId == SelectedEngine?.Id &&
+                (output.Text.Contains("aka.ms/devicelogin", StringComparison.OrdinalIgnoreCase) ||
+                 output.Text.Contains("microsoft.com/devicelogin", StringComparison.OrdinalIgnoreCase) ||
                  output.Text.Contains("microsoft.com/link", StringComparison.OrdinalIgnoreCase) ||
-                 output.Text.Contains("login.microsoftonline.com/common/oauth2/deviceauth", StringComparison.OrdinalIgnoreCase)))
+                 output.Text.Contains("login.microsoftonline.com/common/oauth2/deviceauth", StringComparison.OrdinalIgnoreCase))))
             {
-                SignInTitle.Text = $"Microsoft sign-in for {Profile.Name} · Tenant {Profile.Connection?.Tenant:D}";
-                SignInMessage.Text = output.Text.Trim();
-                SignInPanel.Visibility = Visibility.Visible;
-                _host.UpdateTab(this);
+                if (_connecting && !_stopRequested && !_closingInProgress && _prompt is null)
+                    DisplayInput(tagged ? output.Text[marker.Length..] : output.Text, device: true);
                 continue;
             }
-            if (_connecting && output.Text.StartsWith("Signing in to ", StringComparison.Ordinal))
+            if (_connecting && _prompt is null && output.Text.StartsWith("Signing in to ", StringComparison.Ordinal))
             {
-                SignInMessage.Clear();
-                SignInPanel.Visibility = Visibility.Collapsed;
-                _host.UpdateTab(this);
+                _loginOutput.Clear();
+                ClearPrompt();
+            }
+            if (_connecting && output.EngineId == SelectedEngine?.Id && output.Stream.StartsWith("Host", StringComparison.Ordinal))
+            {
+                _loginOutput.Append(output.Text);
+                if (_loginOutput.Length > 128000) _loginOutput.Remove(0, _loginOutput.Length - 96000);
             }
             AppendOutput(output.EngineId, output.Stream, output.Text, false); changed = true;
         }
@@ -542,20 +576,17 @@ public partial class ClientWorkspace : WorkspaceView
         {
             AppendOutput(engine.Id, "Warning", "The editor limited high-volume output to stay responsive. Use a native terminal or explicitly export script results when full output is required.", false); changed = true;
         }
-        if (IsCurrent && changed && SelectedEngine is { } active && _consoleBuffers.TryGetValue(active.Id, out var buffer))
+        if ((IsCurrent || Detached || _host.PreviewClient == this) && changed && SelectedEngine is { } active && _consoleBuffers.TryGetValue(active.Id, out var buffer))
         {
-            ConsoleOutputBox.Text = buffer.ToString(); ConsoleOutputBox.ScrollToEnd();
+            ConsoleOutputBox.ContentSnapshot = buffer.Read(); ConsoleOutputBox.ScrollToEnd();
         }
     }
 
     private void AppendOutput(string engineId, string stream, string text, bool refresh = true)
     {
-        if (!_consoleBuffers.TryGetValue(engineId, out var buffer)) _consoleBuffers[engineId] = buffer = new StringBuilder();
-        if (!string.Equals(stream, "Output", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(stream)) buffer.Append('[').Append(stream).Append("] ");
-        buffer.Append(text);
-        if (!text.EndsWith('\n')) buffer.AppendLine();
-        if (buffer.Length > 500_000) buffer.Remove(0, buffer.Length - 350_000);
-        if (IsCurrent && refresh && SelectedEngine?.Id == engineId) { ConsoleOutputBox.Text = buffer.ToString(); ConsoleOutputBox.ScrollToEnd(); }
+        if (!_consoleBuffers.TryGetValue(engineId, out var buffer)) _consoleBuffers[engineId] = buffer = new ConsoleBuffer();
+        buffer.Append(stream, text);
+        if ((IsCurrent || Detached || _host.PreviewClient == this) && refresh && SelectedEngine?.Id == engineId) { ConsoleOutputBox.ContentSnapshot = buffer.Read(); ConsoleOutputBox.ScrollToEnd(); }
     }
 
     private void Engine_Changed(object sender, SelectionChangedEventArgs e)
@@ -568,7 +599,7 @@ public partial class ClientWorkspace : WorkspaceView
             _host.LayoutChanged();
         }
         if (_aiPreview is not null && !string.Equals(_aiPreview.Request.Engine, SelectedEngine?.Name, StringComparison.Ordinal)) ClearAiPreview();
-        ConsoleOutputBox.Text = SelectedEngine is { } engine && _consoleBuffers.TryGetValue(engine.Id, out var buffer) ? buffer.ToString() : "";
+        ConsoleOutputBox.ContentSnapshot = SelectedEngine is { } engine && _consoleBuffers.TryGetValue(engine.Id, out var buffer) ? buffer.Read() : null;
         RefreshSessionStatus();
     }
 
@@ -587,6 +618,7 @@ public partial class ClientWorkspace : WorkspaceView
     private async void Stop_Click(object sender, RoutedEventArgs e)
     {
         _stopRequested = true;
+        ClearPrompt();
         try { if (_activeExecutionSession is { } session) await session.StopAsync(); }
         catch (Exception ex) { ShowError("Stop execution", ex); }
     }
@@ -602,7 +634,7 @@ public partial class ClientWorkspace : WorkspaceView
             _connections.Remove(session);
             _sessions.Remove(engine.Id);
             await session.DisposeAsync();
-            AppendOutput(engine.Id, "Host", "Previous session closed. A new session will start on the next run.");
+            AppendOutput(engine.Id, "Status", "Previous session closed. A new session will start on the next run.");
             RefreshSessionStatus();
         }
         catch (Exception ex) { ShowError("Restart session", ex); }
@@ -616,7 +648,7 @@ public partial class ClientWorkspace : WorkspaceView
             Profile.Name + " - Native terminal", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try
         {
-            var start = new ProcessStartInfo(engine.ExecutablePath) { UseShellExecute = true, WorkingDirectory = _workspace! };
+            var start = new ProcessStartInfo(engine.ExecutablePath) { UseShellExecute = true, WorkingDirectory = ExecutionFolder };
             start.ArgumentList.Add("-NoLogo"); start.ArgumentList.Add("-NoProfile");
             Process.Start(start);
             StatusText.Text = "Opened a new independent native terminal. Its state and lifetime are separate from the editor session.";
@@ -632,6 +664,7 @@ public partial class ClientWorkspace : WorkspaceView
 
     private async Task RunConsoleAsync()
     {
+        if (_closingInProgress || _runPreparation || _gitBusy) return;
         var text = ConsoleInputBox.Text;
         if (string.IsNullOrWhiteSpace(text)) return;
         if (_executionInProgress) { ShowInfo("Wait for the current command or stop it first."); return; }
@@ -697,7 +730,7 @@ public partial class ClientWorkspace : WorkspaceView
     {
         FlushOutput();
         if (SelectedEngine is { } engine) _consoleBuffers.Remove(engine.Id);
-        ConsoleOutputBox.Clear();
+        ConsoleOutputBox.ContentSnapshot = null;
     }
 
     private async Task CloseSessionsAsync()
@@ -709,7 +742,9 @@ public partial class ClientWorkspace : WorkspaceView
         _connections.Clear();
         _sessions.Clear();
         while (_pendingOutput.TryDequeue(out _)) Interlocked.Decrement(ref _pendingOutputCount);
-        _consoleBuffers.Clear(); ConsoleOutputBox.Clear();
+        _latestAction = null;
+        _history.Clear();
+        _consoleBuffers.Clear(); ConsoleOutputBox.ContentSnapshot = null;
     }
 
     private void ShowInspector(TabItem tab)
@@ -718,6 +753,7 @@ public partial class ClientWorkspace : WorkspaceView
         InspectorSplitterColumn.Width = new GridLength(5);
         InspectorPanel.Visibility = Visibility.Visible; InspectorSplitter.Visibility = Visibility.Visible;
         InspectorTabs.SelectedItem = tab;
+        PositionConsole();
     }
     private void ShowGit_Click(object sender, RoutedEventArgs e) => ShowInspector(GitTab);
     private void ShowAi_Click(object sender, RoutedEventArgs e) => ShowInspector(AiTab);
@@ -725,6 +761,7 @@ public partial class ClientWorkspace : WorkspaceView
     {
         InspectorPanel.Visibility = Visibility.Collapsed; InspectorSplitter.Visibility = Visibility.Collapsed;
         InspectorColumn.MinWidth = 0; InspectorColumn.Width = new GridLength(0); InspectorSplitterColumn.Width = new GridLength(0);
+        PositionConsole();
     }
 
     private async void GitRefresh_Click(object sender, RoutedEventArgs e) => await RefreshGitAsync();
@@ -732,7 +769,7 @@ public partial class ClientWorkspace : WorkspaceView
     private async Task RefreshGitAsync()
     {
         if (_gitBusy || _executionInProgress || _runPreparation) { ShowInfo("Wait for the current execution or Git operation to finish."); return; }
-        if (!EnsureTrusted()) return;
+        if (!EnsureTrusted(git: true)) return;
         _gitBusy = true; _host.UpdateTab(this);
         try { await LoadGitStatusAsync(_workspace!); }
         catch (Exception ex) { ShowError("Git status", ex); }
@@ -777,7 +814,7 @@ public partial class ClientWorkspace : WorkspaceView
     {
         if (_closingInProgress) return;
         if (_gitBusy || _executionInProgress || _runPreparation) { ShowInfo("Wait for the current execution or Git operation to finish."); return; }
-        if (!EnsureTrusted()) return;
+        if (!EnsureTrusted(git: true)) return;
         _gitBusy = true; _host.UpdateTab(this); StatusText.Text = label + "...";
         try
         {

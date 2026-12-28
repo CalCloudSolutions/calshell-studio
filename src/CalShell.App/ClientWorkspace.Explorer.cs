@@ -61,11 +61,12 @@ public partial class ClientWorkspace
         ExplorerTree.Items.Clear();
         ExplorerTree.Visibility = _workspace is null ? Visibility.Collapsed : Visibility.Visible;
         ExplorerEmpty.Visibility = _workspace is null ? Visibility.Visible : Visibility.Collapsed;
-        if (_workspace is not { } workspace) return;
+        if (_workspace is not { } workspace) { _host.SyncScripts(this); return; }
 
         var root = CreateExplorerRow(new DirectoryInfo(workspace));
         ExplorerTree.Items.Add(root);
         root.IsExpanded = true;
+        _host.SyncScripts(this);
         foreach (var row in ExplorerRows(ExplorerTree))
         {
             if (row.Tag is not ExplorerNode node) continue;

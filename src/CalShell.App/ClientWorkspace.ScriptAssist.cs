@@ -135,7 +135,7 @@ public partial class ClientWorkspace
         CancelAiButton.IsEnabled = _aiCancellation is not null;
         AiCodeSection.Visibility = _suggestedCode is not null ? Visibility.Visible : Visibility.Collapsed;
         CopyAiCodeButton.Content = action == AiAction.DraftCommand ? "Copy command" : "Copy code";
-        ApplyAiButton.Content = action == AiAction.DraftScript ? "Open draft in new tab" : "Apply replacement";
+        ApplyAiButton.Content = action == AiAction.DraftScript ? "Review draft" : "Review changes";
         ApplyAiButton.Visibility = action is AiAction.DraftScript or AiAction.ReplaceSelection ? Visibility.Visible : Visibility.Collapsed;
         ApplyAiButton.IsEnabled = action == AiAction.DraftScript || CanApplyAiReplacement();
     }
@@ -143,7 +143,22 @@ public partial class ClientWorkspace
     private void ApplyAi_Click(object sender, RoutedEventArgs e)
     {
         if (_aiPreview is not { } preview || _suggestedCode is not { } code) return;
-        if (preview.Request.Action == AiAction.DraftScript)
+        bool draft = preview.Request.Action == AiAction.DraftScript;
+        if (!draft && !CanApplyAiReplacement()) return;
+        string target = draft ? "New script" : preview.Selection!.Document.DisplayName;
+        var review = new Views.CodeReviewWindow($"{Profile.Name}   /   {target}",
+            draft ? "" : preview.Request.SelectedText, code, draft, preview.Request, AiResponseBox.Text);
+        _host.Review(this, review, () => ApproveSuggestion(preview,code,draft));
+    }
+
+    private void ApproveSuggestion(AiPreview preview, string code, bool draft)
+    {
+        if (!ReferenceEquals(preview, _aiPreview) || _suggestedCode != code || !IsCurrent || _closingInProgress || _aiCancellation != null)
+        {
+            ShowInfo("This suggestion has changed. Review the latest response first.");
+            return;
+        }
+        if (draft)
         {
             if (_documents.Count + _openingDocuments.Count >= 40) { ShowInfo("Close a document before opening a new draft."); return; }
             var document = ScriptDocument.New(++_untitledSequence);

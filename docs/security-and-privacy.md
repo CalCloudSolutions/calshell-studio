@@ -4,7 +4,7 @@
 
 CalShell runs code with the user's permissions. It is not a sandbox. A separate process, read-only label, static diagnostic, AI answer or -WhatIf parameter does not establish that arbitrary code cannot change an environment.
 
-Workspaces begin untrusted. Opening or cloning must not run scripts, profiles, repository tasks, tests, or AI-generated code. Trust is reset for a new workspace. Execution policy and operating-system application controls are respected; there is no automatic bypass or elevation.
+Local folders outside Git allow manual runs without granting Git access. Repositories, Git operations, network locations and uncertain paths require trust. Opening or cloning must not run scripts, profiles, repository tasks, tests, or AI-generated code. Trust is reset for a new workspace. Execution policy and operating-system application controls are respected; there is no automatic bypass or elevation.
 
 The initial worker uses a controlled host protocol. Native full-screen console applications and terminal-specific behaviors require separate terminal support; use an explicit external terminal where required. A cancellation may occur after side effects have happened. Forced session termination also loses live state.
 

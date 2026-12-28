@@ -54,6 +54,15 @@ namespace CalShell.Bridge
             if (Environment.OSVersion.Platform == PlatformID.Win32NT)
                 Session.ApartmentState = ApartmentState.STA;
             Session.Open();
+            // This worker has no parent HWND for the Exchange account picker. Use the
+            // module's browser sign-in switch only in this runspace. PowerShell ignores
+            // defaults for absent parameters and gives explicit arguments precedence.
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+            {
+                var defaults = Session.SessionStateProxy.GetVariable("PSDefaultParameterValues") as System.Collections.IDictionary;
+                const string exchange = "Connect-ExchangeOnline:DisableWAM";
+                if (defaults != null && !defaults.Contains(exchange)) defaults[exchange] = true;
+            }
             // PathIntrinsics.SetLocation accepts wildcard syntax. Escape the absolute
             // filesystem path so brackets, question marks, and backticks remain literal.
             Session.SessionStateProxy.Path.SetLocation(WildcardPattern.Escape(Path.GetFullPath(workingDirectory)));
@@ -457,15 +466,33 @@ namespace CalShell.Bridge
             return ToSecureString(Server.ReadInput(message, true));
         }
 
-        public override void Write(string value)
+        // PowerShell forwards Write-Host metadata immediately before the text callback.
+        private ConsoleColor? pendingColor;
+        public override void WriteInformation(InformationRecord record)
+        {
+            var message = record.MessageData as HostInformationMessage;
+            pendingColor = message == null ? null : message.ForegroundColor;
+        }
+
+        private string HostStream
+        {
+            get
+            {
+                var color = pendingColor;
+                pendingColor = null;
+                return color.HasValue ? "Host:" + color.Value : "Host";
+            }
+        }
+        public override void Write(string value) { WriteHost(HostStream, value); }
+        private void WriteHost(string stream, string value)
         {
             promptText = (promptText + value);
             if (promptText.Length > 2048) promptText = promptText.Substring(promptText.Length - 2048);
-            Server.Output("Host", value);
+            Server.Output(stream, value);
         }
 
-        public override void Write(ConsoleColor foregroundColor, ConsoleColor backgroundColor, string value) { Write(value); }
-        public override void WriteLine(string value) { promptText = String.Empty; Server.Output("Host", value + Environment.NewLine); }
+        public override void Write(ConsoleColor foregroundColor, ConsoleColor backgroundColor, string value) { pendingColor = null; WriteHost("Host:" + foregroundColor, value); }
+        public override void WriteLine(string value) { promptText = String.Empty; Server.Output(HostStream, value + Environment.NewLine); }
         public override void WriteErrorLine(string value) { Server.Output("Error", value + Environment.NewLine); }
         public override void WriteDebugLine(string message) { Server.Output("Debug", message + Environment.NewLine); }
         public override void WriteVerboseLine(string message) { Server.Output("Verbose", message + Environment.NewLine); }

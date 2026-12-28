@@ -12,6 +12,7 @@ public partial class ClientWorkspace
 {
     private readonly Dictionary<PowerShellSession, MicrosoftServices> _connections = [];
     private (PowerShellSession Session, PromptRequest Request)? _prompt;
+    private Views.SessionInputWindow? _inputWindow;
     private bool _stopRequested;
     internal bool HasConnection => SelectedEngine is { } engine && _sessions.TryGetValue(engine.Id, out var session)
         && session.IsRunning && _connections.ContainsKey(session);
@@ -19,7 +20,7 @@ public partial class ClientWorkspace
     private void UpdateTarget()
     {
         var target = Profile.Connection;
-        TargetPanel.Visibility = target is null ? Visibility.Collapsed : Visibility.Visible;
+        TargetPanel.Visibility = Visibility.Collapsed;
         if (target is null) return;
         TargetStatus.Text = HasConnection ? "Connected · " + _connections[_sessions[SelectedEngine!.Id]] : "Sign-in required";
         TargetTenant.Text = "Tenant " + target.Tenant.ToString("D");
@@ -44,19 +45,20 @@ public partial class ClientWorkspace
         }
         if (SelectedEngine is { } engine && _consoleBuffers.TryGetValue(engine.Id, out var buffer))
         {
-            ConsoleOutputBox.Text = buffer.ToString();
+            ConsoleOutputBox.ContentSnapshot = buffer.Read();
             ConsoleOutputBox.ScrollToEnd();
         }
         Dispatcher.InvokeAsync(() =>
         {
             if (!IsCurrent) return;
-            if (_prompt is { } pending) FocusPrompt(pending.Request);
+            if (_inputWindow is not null) _inputWindow.Present();
             else CurrentDocument?.Editor.Focus();
         }, DispatcherPriority.Input);
     }
 
     internal void HideClient()
     {
+        _inputWindow?.Hide();
         CloseEditorCompletion();
         Visibility = Visibility.Collapsed;
     }
@@ -64,6 +66,7 @@ public partial class ClientWorkspace
     internal void Rename(string name)
     {
         Profile = Profile with { Name = name };
+        UpdateTrail();
         RefreshWindowTitle();
         _host.UpdateTab(this);
         _host.LayoutChanged();
@@ -141,49 +144,49 @@ public partial class ClientWorkspace
     private void ShowPrompt(PowerShellSession session, PromptRequest request)
     {
         if (_closingInProgress || _stopRequested || session != _activeExecutionSession || !session.IsBusy) return;
+        FlushOutput();
         _prompt = (session, request);
-        PromptLabel.Text = request.Message;
-        PromptLabel.ToolTip = request.Message;
-        PromptInput.Visibility = request.IsSecret ? Visibility.Collapsed : Visibility.Visible;
-        PromptPassword.Visibility = request.IsSecret ? Visibility.Visible : Visibility.Collapsed;
-        PromptPanel.Visibility = Visibility.Visible;
-        _host.UpdateTab(this);
-        if (IsCurrent) FocusPrompt(request);
+        DisplayInput(request.Message, secret: request.IsSecret);
     }
 
-    private void FocusPrompt(PromptRequest request)
+    private void DisplayInput(string message, bool device = false, bool secret = false)
     {
-        if (request.IsSecret) PromptPassword.Focus();
-        else PromptInput.Focus();
+        DismissWindow();
+        var options = _connecting && !device && !secret
+            ? SubscriptionChoice.Parse(message, _loginOutput.ToString()) : [];
+        var window = new Views.SessionInputWindow(Profile.Name, message, device, secret, options,
+            Profile.Connection?.Tenant) { Owner = _host };
+        _inputWindow = window;
+        window.Closed += async (_, _) =>
+        {
+            if (_inputWindow != window) return;
+            _inputWindow = null;
+            if (device) Stop_Click(this, new RoutedEventArgs());
+            else await AnswerAsync(window.Answer);
+        };
+        _host.UpdateTab(this);
+        if (IsCurrent || Detached) window.Present();
+    }
+
+    private void DismissWindow()
+    {
+        var window = _inputWindow;
+        _inputWindow = null;
+        window?.Close();
     }
 
     private void ClearPrompt()
     {
         _prompt = null;
-        PromptPassword.Clear();
-        PromptInput.Clear();
-        PromptLabel.ToolTip = null;
-        PromptLabel.Text = "";
-        PromptPanel.Visibility = Visibility.Collapsed;
+        DismissWindow();
         _host.UpdateTab(this);
     }
 
-    private async void Prompt_KeyDown(object sender, KeyEventArgs e)
+    private async Task AnswerAsync(string? answer)
     {
-        if (e.Key is not (Key.Enter or Key.Escape)) return;
-        e.Handled = true;
-        await AnswerAsync(e.Key == Key.Escape);
-    }
-
-    private async void SendPrompt_Click(object sender, RoutedEventArgs e) => await AnswerAsync(false);
-    private async void CancelPrompt_Click(object sender, RoutedEventArgs e) => await AnswerAsync(true);
-
-    private async Task AnswerAsync(bool cancel)
-    {
-        if (!IsCurrent || _prompt is not { } pending) return;
-        var text = cancel ? "" : pending.Request.IsSecret ? PromptPassword.Password : PromptInput.Text;
+        if (_prompt is not { } pending) return;
         ClearPrompt();
-        try { await pending.Session.SendInputAsync(pending.Request.Id, text, cancel); }
+        try { await pending.Session.SendInputAsync(pending.Request.Id, answer ?? "", answer is null); }
         catch (Exception ex) { AppendOutput(pending.Session.Engine.Id, "Error", ex.Message); }
     }
 
@@ -209,6 +212,7 @@ public partial class ClientWorkspace
     internal async Task ShutdownAsync()
     {
         _closingInProgress = _closingApproved = _stopRequested = true;
+        ClearPrompt();
         _recoveryTimer.Stop();
         ClearAiPreview();
         CloseEditorCompletion();

@@ -14,7 +14,7 @@ public partial class ClientWorkspace
     {
         if (_isElevated)
         {
-            AdministratorButton.Content = "Close administrator window";
+            System.Windows.Automation.AutomationProperties.SetName(AdministratorButton, "Close administrator window");
             AdministratorButton.ToolTip = "Close this administrator window to return to your standard session.";
             PermissionStatusText.Text = "ADMINISTRATOR · scripts inherit elevation";
             PermissionStatusText.SetResourceReference(TextBlock.ForegroundProperty, "WarningForeground");

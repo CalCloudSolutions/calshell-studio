@@ -56,7 +56,7 @@ A lightweight, familiar Windows PowerShell workbench for editing, reviewing, and
 
 Open local folders and cloned repositories. The initial explorer must be bounded, load folders on demand, avoid recursive reparse-point traversal, and handle access-denied paths without crashing. Later work includes filename/content search, favourites, pinned workspaces, and useful command/snippet collections.
 
-Opening a folder resets trust. Trust is required before executing code or invoking repository-affecting integrations, but does not establish that the contents are safe. A workspace label is not evidence of the actual signed-in tenant.
+Opening a folder resets trust. Ordinary local folders allow manual runs. Git actions, repositories, network locations and uncertain paths require explicit trust. Review scripts before execution. A workspace label is not evidence of the actual signed-in tenant.
 
 ## GitHub integration
 
