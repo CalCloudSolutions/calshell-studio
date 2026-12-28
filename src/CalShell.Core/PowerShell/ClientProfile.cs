@@ -4,6 +4,8 @@ namespace CalShell.Core.PowerShell;
 public sealed record ClientProfile(Guid Id, string Name, string? Folder = null, string? EngineId = null,
     ClientConnection? Connection = null)
 {
+    public int ColourIndex { get; init; } = -1;
+
     public static bool ValidName(string? name) => !string.IsNullOrWhiteSpace(name)
         && name.Length <= 48 && name == name.Trim() && !name.Any(c => char.IsControl(c)
             || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
@@ -81,7 +83,10 @@ public sealed record ClientConnection(Guid Tenant, Guid? Subscription = null)
         lines.Add("catch {");
         lines.Add(@"  if ($_.Exception.Message -notmatch 'A window handle must be configured|aka\.ms/msal-net-wam#parent-window-handles') { throw }");
         lines.Add($"  'The {service} account picker needs a window. Complete Microsoft device sign-in for this session.'");
-        lines.Add($"  {command} {deviceParameter} -WarningAction Continue -ErrorAction Stop | Out-Null");
+        // Graph emits the challenge as a success-stream string before waiting for sign-in.
+        // Forward it immediately through the host, keeping account objects out of the transcript.
+        lines.Add($"  {command} {deviceParameter} -WarningAction Continue -ErrorAction Stop | " +
+            @"Microsoft.PowerShell.Core\ForEach-Object { if ($_ -is [string]) { $Host.UI.WriteLine((""CalShell.Device: "" + $_)) } }");
         lines.Add("}");
     }
 

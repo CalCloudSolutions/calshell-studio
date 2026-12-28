@@ -19,6 +19,6 @@
   <SolidColorBrush x:Key="FolderForeground" Color="#FFE2A3" />
   <SolidColorBrush x:Key="SyntaxComment" Color="#92B5D3" />
   <SolidColorBrush x:Key="SyntaxCommand" Color="#FFE188" />
-  <SolidColorBrush x:Key="SyntaxVariable" Color="#D1AEFA" />
-  <SolidColorBrush x:Key="SyntaxString" Color="#FFC591" />
+  <SolidColorBrush x:Key="SyntaxVariable" Color="#81EB9A" />
+  <SolidColorBrush x:Key="SyntaxString" Color="#64BEFF" />
 </ResourceDictionary>

@@ -17,7 +17,7 @@ Snapshot: 2026-12-03, version 0.1.0-alpha.1.
 | Engines | Discovery of installed PS7 and OS-provided Windows PowerShell 5.1 | Known installation paths only; no bundled runtime or automatic installer |
 | Sessions | Separate persistent engine processes, output streams, Read-Host and credential/choice prompts | No full-screen/native-terminal emulation or remote-session UI |
 | Run controls | F5 saved-file execution; F8 selection/current line; console commands; stop/restart | Saved files are dot sourced; Stop cannot undo completed operations |
-| Workspace trust | New workspaces begin untrusted; explicit execution/integration actions | Trust and separate processes are not security sandboxes |
+| Workspace trust | Manual local runs, explicit trust for repositories and Git actions | Trust and separate processes are not security sandboxes |
 | Git | Status, staged/unstaged diff, selected-file stage, commit, fetch, fast-forward-only pull, push, clone | One HTTPS github.com origin; Git for Windows and GCM required; no SSH/custom hosts |
 | Git boundaries | Hooks, external diff, textconv and content filters disabled; signed-commit requirements respected by declining unsupported commits | Filter/LFS workspaces and required signing need an existing Git client; clone/pull warnings explain this |
 | Script Assist | Optional OpenAI Responses API, request preview, prompt-only drafts, selected-code explanation, review and replacement | API access and billing required; no other provider adapter yet |

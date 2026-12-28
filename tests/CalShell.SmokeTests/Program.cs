@@ -90,6 +90,27 @@ static async Task PowerShellInstallChecksAsync()
 
 static void OfflineChecks()
 {
+    const string prompt = "Select a tenant and subscription (type a number or Enter to accept default):";
+    const string listing = """
+        [Tenant and subscription selection]
+        No   Subscription name      Subscription ID                       Tenant name
+        [1]    Example Sandbox      00000000-0000-4000-8000-000000000001  Example
+        [2] *  Production (West)    00000000-0000-4000-8000-000000000002
+        """;
+    var options = SubscriptionChoice.Parse(prompt, listing);
+    Assert(options.Length == 2 && options[1] is { Number: "2", Default: true, Name: "Production (West)" },
+        "Subscription table preserves default, display name and actual choice");
+    Assert(SubscriptionChoice.Parse("Enter code", listing).Length == 0 &&
+        SubscriptionChoice.Parse(prompt, listing.Replace("[2]", "[3]")).Length == 0 &&
+        SubscriptionChoice.Parse(prompt, listing + "\n[Tenant and subscription selection]\n[1] invalid").Length == 0,
+        "Unrecognized, incomplete or stale listings fall back to manual input");
+    var changes = CodeComparison.Lines("one\r\ntwo\r\nthree", "one\nchanged\nthree").ToArray();
+    Assert(new string(changes.Select(x => x.Mark).ToArray()) == " -+ " && changes[1].Text == "two" &&
+        changes[2].Text == "changed", "Script Assist highlights replaced lines and retains surrounding context");
+    var oldLines = string.Join("\n", Enumerable.Range(1, 900));
+    var newLines = string.Join("\n", Enumerable.Range(1000, 900));
+    Assert(CodeComparison.Lines(oldLines, newLines).Count() == 1800, "Large comparison preserves both sides without quadratic allocation");
+
     const string release = """{"tag_name":"v7.7.2","draft":false,"prerelease":false}""";
     var latest = PowerShellUpdates.Parse(release).Version;
     var current = new Version(7, 7, 1);
@@ -209,6 +230,22 @@ static async Task EngineChecksAsync(string executable)
     Directory.CreateDirectory(folder);
     try
     {
+        if (OperatingSystem.IsWindows())
+        {
+            var repo = Directory.CreateDirectory(Path.Combine(folder, "repo")).FullName;
+            var nested = Directory.CreateDirectory(Path.Combine(repo, "scripts")).FullName;
+            var script = Path.Combine(nested, "local.ps1");
+            File.WriteAllText(script, "Get-Date");
+            if (WorkspacePolicy.IsPlainLocalFolder(folder))
+                Assert(WorkspacePolicy.IsPlainLocalFolder(script, script: true), "Local script requires no Git trust");
+            Directory.CreateDirectory(Path.Combine(repo, ".git"));
+            Assert(!WorkspacePolicy.IsPlainLocalFolder(nested) && !WorkspacePolicy.IsPlainLocalFolder(script, script: true),
+                "Git initialization protects nested scripts and subfolders");
+            var tree = Directory.CreateDirectory(Path.Combine(folder, "worktree")).FullName;
+            File.WriteAllText(Path.Combine(tree, ".git"), "gitdir: example");
+            Assert(!WorkspacePolicy.IsPlainLocalFolder(tree), "Worktree marker requires trust");
+            Assert(!WorkspacePolicy.IsPlainLocalFolder(@"\\example.invalid\folder"), "Network path requires trust");
+        }
         if (!legacy)
         {
             using var worker = new PowerShellCompletion(engine);
@@ -268,6 +305,25 @@ static async Task EngineChecksAsync(string executable)
         }
 
         await session.StartAsync(folder).WaitAsync(TimeSpan.FromSeconds(60));
+        if (OperatingSystem.IsWindows())
+        {
+            // Use local functions only. Never attempt real sign-in in a smoke test.
+            var exchange = await RunAsync(session, output, """
+                & {
+                    function Connect-ExchangeOnline {
+                        [CmdletBinding()] param([switch]$DisableWAM = $false)
+                        "EXO:$DisableWAM"
+                    }
+                    Connect-ExchangeOnline
+                    Connect-ExchangeOnline -DisableWAM:$false
+                    function Connect-ExchangeOnline { [CmdletBinding()] param() 'OLD-EXO' }
+                    Connect-ExchangeOnline
+                }
+                """);
+            Assert(exchange.Result.Success && exchange.Text.Contains("EXO:True") &&
+                exchange.Text.Contains("EXO:False") && exchange.Text.Contains("OLD-EXO"),
+                "Embedded Exchange sign-in default, explicit override and older module compatibility");
+        }
         var version = await RunAsync(session, output, "'ENGINE:' + $PSVersionTable.PSVersion.Major");
         Assert(version.Result.Success && version.Text.Contains(legacy ? "ENGINE:5" : "ENGINE:7"), "Requested engine actually executes");
         var location = await RunAsync(session, output, "'CWD:' + (Get-Location).Path");
@@ -354,6 +410,10 @@ static async Task EngineChecksAsync(string executable)
         Assert(!streams.Result.Success && !streams.Result.WasStopped, "Nonterminating errors are reported as errors");
         Assert(streams.Entries.Any(x => x.Stream == "Output" && x.Text.Contains("OUTPUT-MARK")), "Output stream");
         Assert(streams.Text.Contains("HOST-MARK"), "Write-Host output is visible");
+        var colors = await RunAsync(session, output, "Write-Host 'SECTION' -ForegroundColor Cyan; Write-Host 'LEFT' -NoNewline -ForegroundColor Red; Write-Host 'RIGHT'");
+        Assert(colors.Entries.Any(e => e.Stream == "Host:Cyan" && e.Text.Contains("SECTION")) &&
+            colors.Entries.Any(e => e.Stream == "Host:Red" && e.Text == "LEFT"),
+            "Write-Host preserves foreground colors and no-newline fragments");
         Assert(streams.Entries.Any(x => x.Stream == "Warning" && x.Text.Contains("WARNING-MARK")), "Warning stream");
         Assert(streams.Entries.Any(x => x.Stream == "Information" && x.Text.Contains("INFO-MARK")), "Information stream");
         Assert(streams.Entries.Any(x => x.Stream == "Error" && x.Text.Contains("ERROR-MARK")), "Error stream");
@@ -453,7 +513,11 @@ static async Task CheckClientTargetsAsync(PowerShellSession session, ConcurrentQ
             function Connect-MgGraph {
                 param($TenantId, $ContextScope, $Scopes, [switch]$NoWelcome, [switch]$UseDeviceCode)
                 if ($Scopes -ne 'User.Read' -or $ContextScope -ne 'Process') { throw 'scope' }
-                if ($UseDeviceCode) { $global:graphDevice++ }
+                if ($UseDeviceCode) {
+                    $global:graphDevice++
+                    'Use https://microsoft.com/devicelogin synthetic-challenge'
+                    [pscustomobject]@{Account='private-fixture-account'}
+                }
                 elseif ($global:fixtureMode -eq 'GraphHandle') {
                     Write-Error 'InteractiveBrowserCredential authentication failed: A window handle must be configured.' -ErrorAction Stop
                 }
@@ -469,7 +533,11 @@ static async Task CheckClientTargetsAsync(PowerShellSession session, ConcurrentQ
     {
         var script = target.Script(connect, services).Replace(@"Az.Accounts\", @"CalShellSyntheticAzure\")
             .Replace(@"Microsoft.Graph.Authentication\", @"CalShellSyntheticGraph\");
-        return (await RunAsync(session, output, script)).Result.Success;
+        var result = await RunAsync(session, output, script);
+        if (connect && result.Text.Contains("Microsoft Graph account picker"))
+            Assert(result.Text.Contains("CalShell.Device: Use https://microsoft.com/devicelogin synthetic-challenge") && !result.Text.Contains("private-fixture-account"),
+                "Graph device prompt reaches the host without account objects");
+        return result.Result.Success;
     }
     var profile = new ClientConnection(Guid.NewGuid(), Guid.NewGuid());
     Assert(await Check(profile, true) && await Check(profile), "Process-scoped Azure and Graph contexts verified with synthetic providers");

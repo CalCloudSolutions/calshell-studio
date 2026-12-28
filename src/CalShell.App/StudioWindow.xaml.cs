@@ -27,6 +27,11 @@ public partial class StudioWindow : Window
         _settings = LocalSettings.Load(Elevated);
         _store = new SecureLocalStore(Elevated);
         InitializeComponent();
+        SizeChanged += (_,_) =>
+        {
+            DeskLinks.MaxHeight = Math.Max(140, ActualHeight * .44);
+            if (_captions.Count > 1 && ActualWidth < 1140) HideShelf();
+        };
         SourceInitialized += (_, _) => ThemeManager.Apply(_settings.Theme);
         Closed += (_, _) =>
         {
@@ -59,14 +64,23 @@ public partial class StudioWindow : Window
             AddClient(profile);
         Clients.SelectedItem = _tabs.First(t => layout is null || t.Key.Profile.Id == layout.Active).Value;
         Actions.IsEnabled = _ready = true;
+        ApplyLayout(_settings.WorkspaceLayout, false);
         LayoutChanged();
         _installTimer.Tick += InstallTimer_Tick;
         _installTimer.Start();
+#if !CALSHELL_LOCAL_PREVIEW
         _ = CheckPowerShellAsync(manual: false);
+#endif
     }
 
     private ListBoxItem AddClient(ClientProfile profile)
     {
+        if (profile.ColourIndex < 0 || profile.ColourIndex >= Swatches.Length)
+        {
+            var used = _tabs.Keys.Select(t => t.Profile.ColourIndex).ToHashSet();
+            int index = Enumerable.Range(0, Swatches.Length).FirstOrDefault(i => !used.Contains(i), _tabs.Count % Swatches.Length);
+            profile = profile with { ColourIndex = index };
+        }
         var workspace = new ClientWorkspace(this, profile, _settings) { Visibility = Visibility.Collapsed };
         var tab = new ListBoxItem { Tag = workspace };
         tab.MouseDoubleClick += (_, e) => { e.Handled = true; if (Active == workspace) Rename_Click(this, e); };
@@ -74,6 +88,7 @@ public partial class StudioWindow : Window
         Clients.Items.Add(tab);
         Workspaces.Children.Add(workspace);
         workspace.Initialize(_engines);
+        workspace.ArrangeWorkspace(_settings.WorkspaceLayout);
         UpdateTab(workspace);
         return tab;
     }
@@ -81,17 +96,23 @@ public partial class StudioWindow : Window
     private void Client_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (Clients.SelectedItem is not ListBoxItem { Tag: ClientWorkspace next } tab) return;
+        ShowEditor();
         Active?.HideClient();
         Active = next;
         HeaderHost.Content = next.WorkspaceHeader;
         next.PowerShellUpdateMenu.Header = PowerShellMenuLabel;
         next.ShowClient();
+        SyncScripts(next);
         UpdateTab(next);
         tab.BringIntoView();
         LayoutChanged();
     }
 
-    private sealed record ClientLabel(string Name, string Activity);
+    private sealed record ClientLabel(string Name, string Activity, System.Windows.Media.Brush Colour,
+        string Detail, Visibility DetailVisibility)
+    {
+        public string Initial => System.Globalization.StringInfo.GetNextTextElement(Name);
+    }
 
     private void Clients_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -102,7 +123,10 @@ public partial class StudioWindow : Window
     {
         if (!_tabs.TryGetValue(client, out var tab)) return;
         var profile = client.Profile;
-        var label = new ClientLabel(profile.Name, client.Activity);
+        var label = new ClientLabel(profile.Name, client.Activity, ColourFor(profile), client.TargetSummary,
+            DeskHeading.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed);
+        client.UpdateIdentity(label.Colour);
+        UpdateConsoleCaption(client);
         if (!Equals(tab.Content, label))
         {
             tab.Content = label;
@@ -122,7 +146,12 @@ public partial class StudioWindow : Window
     internal void RefreshAppearance()
     {
         ThemeManager.Apply(_settings.Theme);
-        foreach (var workspace in _tabs.Keys) workspace.RefreshAppearance();
+        foreach (var workspace in _tabs.Keys)
+        {
+            workspace.RefreshAppearance();
+            UpdateTab(workspace);
+        }
+        UpdateFooter();
     }
 
     internal void ClearKeys()
@@ -149,10 +178,12 @@ public partial class StudioWindow : Window
 
     private void New_Click(object sender, RoutedEventArgs e)
     {
+        bool inConsole = ConsoleStage.IsVisible;
         var names = _tabs.Keys.Select(t => t.Profile.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var n = 1;
         while (names.Contains("Session_" + n)) n++;
         Clients.SelectedItem = AddClient(new ClientProfile(Guid.NewGuid(), "Session_" + n));
+        if (inConsole && Active is { } created) ShowConsoles(created);
     }
 
     private void Rename_Click(object sender, RoutedEventArgs e)
@@ -203,7 +234,41 @@ public partial class StudioWindow : Window
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (!_ready || _closing || Active is null) return;
+        if (Keyboard.Modifiers == ModifierKeys.Alt && e.SystemKey is >= Key.D1 and <= Key.D4)
+        {
+            e.Handled = true;
+            switch (e.SystemKey)
+            {
+                case Key.D1: ShowEditor(); break;
+                case Key.D2: if (!Overview.IsVisible) Dashboard(); break;
+                case Key.D3: if (!ConsoleStage.IsVisible) ShowConsoles(Active); break;
+                case Key.D4: ShowEditor(); Active.ReviewWorkspace(); break;
+            }
+            return;
+        }
         var keys = Keyboard.Modifiers;
+        if ((keys == ModifierKeys.Control && e.Key == Key.K) ||
+            (keys == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.P))
+        { e.Handled = true; Palette(); return; }
+        if (ConsoleStage.IsVisible)
+        {
+            if (keys == ModifierKeys.Control && e.Key == Key.T) { e.Handled = true; New_Click(sender, e); }
+            if (e.Key == Key.Escape) { e.Handled = true; RestoreConsoles(); }
+            return;
+        }
+        if (ReviewStage.IsVisible)
+        {
+            if (e.Key == Key.Escape) { e.Handled = true; CloseReview(); }
+            return;
+        }
+        if (Overview.IsVisible)
+        {
+            if (e.Key == Key.Escape) CloseOverview();
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.T) { CloseOverview(); New_Click(sender,e); }
+            return;
+        }
+        if (keys == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.J)
+        { e.Handled = true; ShowConsoles(Active); return; }
         if (keys == ModifierKeys.Control && e.Key == Key.T) { e.Handled = true; New_Click(sender, e); }
         else if (keys == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.W) { e.Handled = true; CloseTab_Click(sender, e); }
         else if (e.Key == Key.Tab && (keys == ModifierKeys.Control || keys == (ModifierKeys.Control | ModifierKeys.Shift)))
@@ -233,6 +298,7 @@ public partial class StudioWindow : Window
 
     private async Task CloseClientsAsync(ClientWorkspace? single, bool restart = false)
     {
+        ShowEditor();
         _closing = true;
         IsEnabled = false;
         ClientWorkspace[] closing = single is null ? _tabs.Keys.ToArray() : [single];

@@ -10,8 +10,26 @@
       <Style TargetType="Window"><Setter Property="Background" Value="{DynamicResource AppBackground}" /><Setter Property="Foreground" Value="{DynamicResource AppForeground}" /><Setter Property="FontFamily" Value="Segoe UI" /><Setter Property="FontSize" Value="{DynamicResource BodyTextSize}" /></Style>
       <Style TargetType="Button" BasedOn="{StaticResource CalShellButton}"><Setter Property="Padding" Value="11,6" /><Setter Property="Margin" Value="3" /><Setter Property="MinHeight" Value="32" /></Style>
       <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="{DynamicResource AccentBrush}" /><Setter Property="Foreground" Value="{DynamicResource AccentForeground}" /><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
-      <Style TargetType="TextBox"><Setter Property="Background" Value="{DynamicResource EditorBackground}" /><Setter Property="Foreground" Value="{DynamicResource AppForeground}" /><Setter Property="BorderBrush" Value="{DynamicResource AppBorder}" /><Setter Property="Padding" Value="7,5" /><Setter Property="CaretBrush" Value="{DynamicResource AppForeground}" /><Setter Property="SelectionBrush" Value="{DynamicResource SelectionBrush}" /><Setter Property="SelectionTextBrush" Value="{DynamicResource AppForeground}" /><Setter Property="SelectionOpacity" Value="1" /></Style>
-      <Style TargetType="PasswordBox"><Setter Property="Background" Value="{DynamicResource EditorBackground}" /><Setter Property="Foreground" Value="{DynamicResource AppForeground}" /><Setter Property="BorderBrush" Value="{DynamicResource AppBorder}" /><Setter Property="Padding" Value="7,5" /><Setter Property="CaretBrush" Value="{DynamicResource AppForeground}" /><Setter Property="SelectionBrush" Value="{DynamicResource SelectionBrush}" /></Style>
+      <Style x:Key="QuietAction" TargetType="Button" BasedOn="{StaticResource CalShellButton}">
+        <Setter Property="Padding" Value="9,5"/>
+        <Setter Property="MinHeight" Value="29"/>
+        <Setter Property="Margin" Value="1"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="Background" Value="Transparent"/>
+      </Style>
+      <Style x:Key="ToolIcon" TargetType="Button" BasedOn="{StaticResource QuietAction}">
+        <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedForeground}"/>
+        <Setter Property="Padding" Value="7,4"/>
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+      </Style>
+      <Style x:Key="NavActive" TargetType="Button" BasedOn="{StaticResource QuietAction}">
+        <Setter Property="Background" Value="{DynamicResource SelectionBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+      </Style>
+      <Style TargetType="TextBox"><Setter Property="Background" Value="{DynamicResource EditorBackground}" /><Setter Property="Foreground" Value="{DynamicResource AppForeground}" /><Setter Property="BorderBrush" Value="{DynamicResource AppBorder}" /><Setter Property="Padding" Value="7,5" /><Setter Property="CaretBrush" Value="{DynamicResource AppForeground}" /><Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" /><Setter Property="SelectionTextBrush" Value="{DynamicResource AppForeground}" /><Setter Property="SelectionOpacity" Value="0.30" /></Style>
+      <Style TargetType="PasswordBox"><Setter Property="Background" Value="{DynamicResource EditorBackground}" /><Setter Property="Foreground" Value="{DynamicResource AppForeground}" /><Setter Property="BorderBrush" Value="{DynamicResource AppBorder}" /><Setter Property="Padding" Value="7,5" /><Setter Property="CaretBrush" Value="{DynamicResource AppForeground}" /><Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" /></Style>
       <Style TargetType="Menu"><Setter Property="Background" Value="{DynamicResource ChromeBackground}" /><Setter Property="Foreground" Value="{DynamicResource AppForeground}" /></Style>
       <Style TargetType="TreeView"><Setter Property="Background" Value="{DynamicResource PanelBackground}" /><Setter Property="Foreground" Value="{DynamicResource AppForeground}" /><Setter Property="BorderThickness" Value="0" /></Style>
       <Style TargetType="TabControl"><Setter Property="Background" Value="{DynamicResource EditorBackground}" /><Setter Property="Foreground" Value="{DynamicResource AppForeground}" /><Setter Property="BorderBrush" Value="{DynamicResource AppBorder}" /></Style>

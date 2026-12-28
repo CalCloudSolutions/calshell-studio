@@ -13,7 +13,7 @@ namespace CalShell.App.Services;
 internal static class ThemeManager
 {
     public static IReadOnlyList<string> Preferences { get; } =
-        Array.AsReadOnly(new[] { "System", "Light", "Dark", "Terminal Green", "Graphite", "Midnight Violet", "Midnight Blue", "Warm Dark" });
+        Array.AsReadOnly(new[] { "System", "Light", "Dark", "Evergreen", "Violet", "Terminal Green", "Graphite", "Midnight Violet", "Midnight Blue", "Warm Dark" });
     public static bool IsDark { get; private set; }
 
     public static void Apply(string preference)
@@ -77,14 +77,24 @@ internal static class ThemeManager
             <Color name="Command" foreground="{command}" />
             <Color name="Variable" foreground="{variable}" />
             <Color name="String" foreground="{literal}" />
+            <Color name="Parameter" foreground="{(IsDark ? "#AFBDD0" : "#4D596A")}" />
+            <Color name="Keyword" foreground="{(IsDark ? "#79E69A" : "#146435")}" />
+            <Color name="Number" foreground="{(IsDark ? "#92C9FF" : "#174C91")}" />
             <RuleSet ignoreCase="true">
               <Span color="Comment" multiline="true"><Begin>&lt;\#</Begin><End>\#&gt;</End></Span>
               <Span color="Comment"><Begin>\#</Begin></Span>
-              <Span color="String"><Begin>"</Begin><End>"</End></Span>
+              <Span color="String"><Begin>"</Begin><End>"</End>
+                <RuleSet>
+                  <Rule color="String">&#96;.</Rule>
+                  <Rule color="Variable">\$[A-Za-z_][\w:]*</Rule>
+                </RuleSet>
+              </Span>
               <Span color="String"><Begin>'</Begin><End>'</End></Span>
               <Rule color="Variable">\$[A-Za-z_][\w:]*</Rule>
               <Rule color="Command">\b[A-Za-z]+-[A-Za-z][A-Za-z0-9]*\b</Rule>
-              <Keywords color="Command"><Word>param</Word><Word>function</Word><Word>if</Word><Word>else</Word><Word>elseif</Word><Word>foreach</Word><Word>while</Word><Word>switch</Word><Word>try</Word><Word>catch</Word><Word>finally</Word><Word>throw</Word><Word>return</Word><Word>begin</Word><Word>process</Word><Word>end</Word><Word>class</Word></Keywords>
+              <Rule color="Parameter">(?&lt;!\w)-[A-Za-z][\w-]*</Rule>
+              <Rule color="Number">\b\d+(?:\.\d+)*\b</Rule>
+              <Keywords color="Keyword"><Word>param</Word><Word>function</Word><Word>if</Word><Word>else</Word><Word>elseif</Word><Word>foreach</Word><Word>while</Word><Word>switch</Word><Word>try</Word><Word>catch</Word><Word>finally</Word><Word>throw</Word><Word>return</Word><Word>begin</Word><Word>process</Word><Word>end</Word><Word>class</Word></Keywords>
             </RuleSet>
           </SyntaxDefinition>
           """;

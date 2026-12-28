@@ -6,23 +6,63 @@
         Loaded="Window_Loaded" Closing="Window_Closing" PreviewKeyDown="Window_PreviewKeyDown">
   <DockPanel>
     <ContentControl x:Name="HeaderHost" DockPanel.Dock="Top" Focusable="False" HorizontalContentAlignment="Stretch" />
+
+    <Border x:Name="ViewFooter" DockPanel.Dock="Bottom" Visibility="Collapsed" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,1,0,0" Padding="12,6">
+      <DockPanel TextElement.FontSize="{DynamicResource CaptionTextSize}">
+        <TextBlock x:Name="FooterAccess" DockPanel.Dock="Right" Margin="16,0,2,0"/>
+        <TextBlock x:Name="FooterTheme" DockPanel.Dock="Right" Foreground="{DynamicResource MutedForeground}"/>
+        <TextBlock DockPanel.Dock="Right" Text="Alt + 1-4   Switch views      Ctrl + K   Commands" Margin="10,0,20,0" Foreground="{DynamicResource MutedForeground}"/>
+        <TextBlock x:Name="FooterContext" Foreground="{DynamicResource AccentBrush}" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+    </Border>
     <Border x:Name="ClientStrip" DockPanel.Dock="Top" Background="{DynamicResource PanelBackground}"
             BorderBrush="{DynamicResource AppBorder}" BorderThickness="0,0,0,1" Padding="6,1">
       <Border.Resources>
-        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <ItemsPanelTemplate x:Key="HorizontalTabs"><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="VerticalTabs"><StackPanel Orientation="Vertical"/></ItemsPanelTemplate>
+        <Style TargetType="Button" BasedOn="{StaticResource QuietAction}">
           <Setter Property="Padding" Value="8,3" />
           <Setter Property="Margin" Value="2,1" />
           <Setter Property="MinHeight" Value="26" />
         </Style>
       </Border.Resources>
       <DockPanel x:Name="Actions" IsEnabled="False">
-        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="8,0,0,0">
-          <Button Content="+ New Session" Click="New_Click" ToolTip="New session (Ctrl+T)" />
-          <Button Content="Rename" Click="Rename_Click" ToolTip="Rename this session or double-click its tab" />
-          <Button x:Name="TargetButton" Content="Connection" Click="Connection_Click" ToolTip="Set the tenant and optional Azure subscription for this session" />
+        <DockPanel x:Name="DeskHeading" Visibility="Collapsed" DockPanel.Dock="Top" Margin="9,8">
+          <Button Content="+" FontSize="{DynamicResource HeadingTextSize}" Click="New_Click" DockPanel.Dock="Right" ToolTip="New session"/>
+          <TextBlock Text="SESSIONS" FontWeight="SemiBold" FontSize="{DynamicResource SmallTextSize}" VerticalAlignment="Center"/>
+        </DockPanel>
+        <ScrollViewer x:Name="DeskLinks" Visibility="Collapsed" DockPanel.Dock="Bottom" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="5,4">
+            <Button Content="···   Session actions" Click="SessionMenu_Click" HorizontalContentAlignment="Left"/>
+            <DockPanel Margin="6,7">
+              <Button Content="&#xE838;" Style="{StaticResource ToolIcon}" DockPanel.Dock="Right" ToolTip="Open script" Click="DeskOpen_Click"/>
+              <TextBlock Text="SCRIPTS" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="{DynamicResource SmallTextSize}"/>
+            </DockPanel>
+            <ListBox x:Name="DeskScripts" Background="Transparent" BorderThickness="0" MaxHeight="154"
+              ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="DeskScripts_SelectionChanged"
+              AutomationProperties.Name="Session scripts">
+              <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource CalShellListRow}"/></ListBox.ItemContainerStyle>
+              <ListBox.ItemTemplate><DataTemplate>
+                <DockPanel Margin="6,5" ToolTip="{Binding FullPath}"><TextBlock Text="›_   "/><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/></DockPanel>
+              </DataTemplate></ListBox.ItemTemplate>
+            </ListBox>
+            <Border Background="{DynamicResource AppBorder}" Height="1" Margin="6,10"/>
+            <Button Content="{}{}    Variables" Click="DeskVariables_Click" HorizontalContentAlignment="Left"/>
+            <Button Content="✧    Script Assist" Click="DeskAssist_Click" HorizontalContentAlignment="Left"/>
+            <Button Content="◷    History" Click="DeskHistory_Click" HorizontalContentAlignment="Left"/>
+          </StackPanel>
+        </ScrollViewer>
+        <WrapPanel x:Name="SessionActions" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="4,0">
+          <Button x:Name="TargetButton" Content="&#xE753;" Style="{StaticResource ToolIcon}" Click="Connection_Click" ToolTip="Connection settings"/>
           <Button x:Name="ConnectButton" Content="Connect" Click="Connect_Click" Style="{StaticResource PrimaryButton}" Margin="2,1" MinHeight="26" Padding="9,3" />
-          <Button Content="Close tab" Click="CloseTab_Click" ToolTip="End this session and forget its profile (Ctrl+Shift+W)" />
-        </StackPanel>
+          <Button Content="&#xE70F;" Style="{StaticResource ToolIcon}" Click="Rename_Click" ToolTip="Rename session"/>
+          <Button Content="&#xE712;" Style="{StaticResource ToolIcon}" Click="SessionMenu_Click" ToolTip="Session actions"/>
+        </WrapPanel>
+        <Grid x:Name="SessionTabs">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Button x:Name="NewSessionTab" Grid.Column="1" Content="&#xE710;" Style="{StaticResource ToolIcon}"
+                  Margin="3,0" VerticalAlignment="Center" Click="New_Click" ToolTip="New session (Ctrl+T)"
+                  AutomationProperties.Name="New session"/>
         <ListBox x:Name="Clients" SelectionChanged="Client_Changed" SizeChanged="Clients_SizeChanged"
                  FontSize="{DynamicResource BodyTextSize}" AutomationProperties.Name="PowerShell clients"
                  ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
@@ -34,20 +74,26 @@
               <Setter Property="Template">
                 <Setter.Value>
                   <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Shell" Padding="11,5" BorderThickness="0,0,0,2" Margin="0,0,2,0" CornerRadius="4,4,0,0" Background="Transparent">
-                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse x:Name="StatusDot" Height="8" Width="8" Margin="0,0,7,0"
-                                 Stroke="{DynamicResource MutedForeground}" />
-                        <TextBlock Text="{Binding Content.Name, RelativeSource={RelativeSource TemplatedParent}}"
-                                   TextTrimming="CharacterEllipsis" MaxWidth="215" />
-                        <TextBlock x:Name="ActivityText" Margin="7,0,0,0" FontWeight="SemiBold"
-                                   Text="{Binding Content.Activity, RelativeSource={RelativeSource TemplatedParent}}"
-                                   Visibility="Collapsed" />
+                    <Border x:Name="Shell" Padding="12,6" BorderThickness="0,2,1,0" Margin="0,0,2,0" CornerRadius="3" Background="Transparent" BorderBrush="{DynamicResource AppBorder}">
+                      <StackPanel>
+                        <DockPanel>
+                          <Grid Width="23" Height="23" Margin="0,0,8,0">
+                            <Border Background="{Binding Content.Colour, RelativeSource={RelativeSource TemplatedParent}}" Opacity=".18" CornerRadius="5"/>
+                            <TextBlock Text="{Binding Content.Initial, RelativeSource={RelativeSource TemplatedParent}}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Binding Content.Colour, RelativeSource={RelativeSource TemplatedParent}}" FontWeight="Bold" FontSize="{DynamicResource CaptionTextSize}"/>
+                          </Grid>
+                          <TextBlock x:Name="ActivityText" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="7,0,0,0" FontWeight="SemiBold" FontSize="{DynamicResource CaptionTextSize}" Text="{Binding Content.Activity, RelativeSource={RelativeSource TemplatedParent}}" Visibility="Collapsed"/>
+                          <Ellipse x:Name="StatusDot" DockPanel.Dock="Right" Height="7" Width="7" Margin="8,0,0,0" Stroke="{DynamicResource MutedForeground}"/>
+                          <TextBlock Text="{Binding Content.Name, RelativeSource={RelativeSource TemplatedParent}}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="215" />
+                        </DockPanel>
+                        <StackPanel Visibility="{Binding Content.DetailVisibility, RelativeSource={RelativeSource TemplatedParent}}" Margin="31,1,0,0">
+                          <TextBlock Text="{Binding Content.Detail, RelativeSource={RelativeSource TemplatedParent}}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MutedForeground}" FontSize="{DynamicResource CaptionTextSize}"/>
+                          <TextBlock x:Name="DeskState" Text="{Binding Content.Activity, RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource ReadyBrush}" FontSize="{DynamicResource CaptionTextSize}" Margin="0,3"/>
+                        </StackPanel>
                       </StackPanel>
                     </Border>
                     <ControlTemplate.Triggers>
                       <DataTrigger Binding="{Binding Content.Activity, RelativeSource={RelativeSource Self}}" Value="Ready">
-                        <Setter TargetName="StatusDot" Property="Fill" Value="{DynamicResource MutedForeground}" />
+                        <Setter TargetName="StatusDot" Property="Fill" Value="{DynamicResource ReadyBrush}" />
                       </DataTrigger>
                       <DataTrigger Binding="{Binding Content.Activity, RelativeSource={RelativeSource Self}}" Value="Running">
                         <Setter TargetName="StatusDot" Property="Fill" Value="{DynamicResource AccentBrush}" />
@@ -56,6 +102,18 @@
                       <DataTrigger Binding="{Binding Content.Activity, RelativeSource={RelativeSource Self}}" Value="Input needed">
                         <Setter TargetName="StatusDot" Property="Fill" Value="{DynamicResource WarningForeground}" />
                         <Setter TargetName="ActivityText" Property="Visibility" Value="Visible" />
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding Content.Activity, RelativeSource={RelativeSource Self}}" Value="Input needed">
+                        <Setter TargetName="ActivityText" Property="Foreground" Value="{DynamicResource WarningForeground}"/>
+                        <Setter TargetName="DeskState" Property="Foreground" Value="{DynamicResource WarningForeground}"/>
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding Content.DetailVisibility, RelativeSource={RelativeSource Self}}" Value="Visible">
+                        <Setter TargetName="ActivityText" Property="Visibility" Value="Collapsed"/>
+                        <Setter TargetName="StatusDot" Property="Visibility" Value="Collapsed"/>
+                        <Setter TargetName="Shell" Property="BorderThickness" Value="1"/>
+                        <Setter TargetName="Shell" Property="Margin" Value="3,2"/>
+                        <Setter TargetName="Shell" Property="CornerRadius" Value="6"/>
+                        <Setter TargetName="Shell" Property="Background" Value="{DynamicResource ChromeBackground}"/>
                       </DataTrigger>
                       <Trigger Property="IsMouseOver" Value="True">
                         <Setter TargetName="Shell" Property="Background" Value="{DynamicResource ControlBackground}" />
@@ -71,10 +129,29 @@
             </Style>
           </ListBox.ItemContainerStyle>
         </ListBox>
+        </Grid>
       </DockPanel>
     </Border>
+    <DockPanel x:Name="ConsoleTools" Visibility="Collapsed" DockPanel.Dock="Top" Background="{DynamicResource EditorBackground}" MinHeight="38">
+      <Button Content="◷   Command shelf" Style="{StaticResource QuietAction}" Click="Shelf_Click"/>
+      <Button Content="Back to editor   Esc" DockPanel.Dock="Right" Style="{StaticResource QuietAction}" Click="Restore_Click" />
+      <Button x:Name="CompareButton" Content="Compare sessions" DockPanel.Dock="Right" Style="{StaticResource QuietAction}" Click="ConsoleCompare_Click"/>
+      <ComboBox x:Name="CompareChoice" Width="170" VerticalAlignment="Center" Margin="0,0,6,0" DockPanel.Dock="Right" AutomationProperties.Name="Compare with session" SelectionChanged="CompareChoice_Changed" />
+      <TextBlock x:Name="ConsoleTitle" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" Margin="10,0" VerticalAlignment="Center" />
+    </DockPanel>
+    <Border x:Name="Shelf" Visibility="Collapsed" DockPanel.Dock="Left" Width="294" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource AppBorder}" Background="{DynamicResource PanelBackground}">
+      <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ShelfItems" Margin="14"/></ScrollViewer>
+    </Border>
+    <Grid>
     <Grid x:Name="Workspaces">
       <TextBlock x:Name="Loading" Text="Finding PowerShell engines…" VerticalAlignment="Center" HorizontalAlignment="Center" />
+    </Grid>
+    <ContentControl x:Name="ReviewStage" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed"/>
+    <ScrollViewer x:Name="Overview" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"/>
+    <Grid x:Name="ConsoleStage" Visibility="Collapsed">
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/></Grid.ColumnDefinitions>
+      <GridSplitter x:Name="CompareSplitter" Grid.Column="1" HorizontalAlignment="Stretch" Background="{DynamicResource AppBorder}"/>
+    </Grid>
     </Grid>
   </DockPanel>
 </Window>

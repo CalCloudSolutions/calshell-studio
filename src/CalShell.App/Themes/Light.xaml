@@ -1,24 +1,25 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <SolidColorBrush x:Key="AppBackground" Color="#F6F8FB" />
-  <SolidColorBrush x:Key="AppForeground" Color="#202D3D" />
-  <SolidColorBrush x:Key="MutedForeground" Color="#44586E" />
-  <SolidColorBrush x:Key="ChromeBackground" Color="#EAF0F6" />
-  <SolidColorBrush x:Key="PanelBackground" Color="#F3F6FA" />
-  <SolidColorBrush x:Key="EditorBackground" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="ControlBackground" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="AppBorder" Color="#D3DDE8" />
+  <SolidColorBrush x:Key="AppBackground" Color="#fafbfd" />
+  <SolidColorBrush x:Key="AppForeground" Color="#1b2a41" />
+  <SolidColorBrush x:Key="MutedForeground" Color="#435873" />
+  <SolidColorBrush x:Key="ChromeBackground" Color="#edf1f7" />
+  <SolidColorBrush x:Key="PanelBackground" Color="#f4f6fa" />
+  <SolidColorBrush x:Key="EditorBackground" Color="#fff" />
+  <SolidColorBrush x:Key="ControlBackground" Color="#f0f4f8" />
+  <SolidColorBrush x:Key="AppBorder" Color="#d8e0eb" />
   <SolidColorBrush x:Key="ScrollThumbBrush" Color="#71849A" />
-  <SolidColorBrush x:Key="AccentBrush" Color="#155F72" />
-  <SolidColorBrush x:Key="AccentForeground" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="SelectionBrush" Color="#BEDFEA" />
-  <SolidColorBrush x:Key="HoverBackground" Color="#E3EEF5" />
-  <SolidColorBrush x:Key="ExplorerBackground" Color="#EDF3F8" />
-  <SolidColorBrush x:Key="FolderForeground" Color="#77551D" />
-  <SolidColorBrush x:Key="WarningBackground" Color="#FFF3D6" />
-  <SolidColorBrush x:Key="WarningForeground" Color="#6F5217" />
-  <SolidColorBrush x:Key="AddedBackground" Color="#E6F4EC" />
-  <SolidColorBrush x:Key="SyntaxComment" Color="#49765F" />
-  <SolidColorBrush x:Key="SyntaxCommand" Color="#225F9E" />
-  <SolidColorBrush x:Key="SyntaxVariable" Color="#784A9B" />
-  <SolidColorBrush x:Key="SyntaxString" Color="#8D591F" />
+  <SolidColorBrush x:Key="AccentBrush" Color="#07695e" />
+  <SolidColorBrush x:Key="AccentForeground" Color="white" />
+  <SolidColorBrush x:Key="SelectionBrush" Color="#d4efeb" />
+  <SolidColorBrush x:Key="HoverBackground" Color="#e0e9f4" />
+  <SolidColorBrush x:Key="ExplorerBackground" Color="#f4f6fa" />
+  <SolidColorBrush x:Key="FolderForeground" Color="#435873" />
+  <SolidColorBrush x:Key="WarningBackground" Color="#fff1cf" />
+  <SolidColorBrush x:Key="WarningForeground" Color="#764400" />
+  <SolidColorBrush x:Key="AddedBackground" Color="#daf3e9" />
+  <SolidColorBrush x:Key="SyntaxComment" Color="#536681" />
+  <SolidColorBrush x:Key="SyntaxCommand" Color="#195cac" />
+  <SolidColorBrush x:Key="SyntaxVariable" Color="#07695e" />
+  <SolidColorBrush x:Key="SyntaxString" Color="#126143" />
+  <SolidColorBrush x:Key="ReadyBrush" Color="#126143" />
 </ResourceDictionary>
